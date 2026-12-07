@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+EVAL_BIN="${1:-/home/nesc/track_ws/daedalus_sim/eval_client/build/daedalus_eval}"
+NOISE_PROFILE="${2:-realistic}"
+NOISE_SEED="${3:-42}"
+DURATION="${4:-20}"
+WARMUP="${5:-3}"
+CASES="${6:-C0 C1 C2 C3 C4 C5}"
+
+SIM_DIR="/home/nesc/track_ws/daedalus_sim"
+RUN_EVAL="${SIM_DIR}/run_eval.sh"
+
+run_case() {
+  local case_id="$1"
+  local scenario="$2"
+  shift 2
+  echo ""
+  echo "==================== [${case_id}] profile=${NOISE_PROFILE} seed=${NOISE_SEED} bin=$(basename "$(dirname "$(dirname "${EVAL_BIN}")")")/$(basename "${EVAL_BIN}") ===================="
+  env DAEDALUS_EVAL_BIN="${EVAL_BIN}" \
+      DAEDALUS_NOISE_PROFILE="${NOISE_PROFILE}" \
+      DAEDALUS_NOISE_SEED="${NOISE_SEED}" \
+      "$@" \
+      "${RUN_EVAL}" "${scenario}" "${DURATION}" "${WARMUP}"
+}
+
+for c in ${CASES}; do
+  case "${c}" in
+    C0|C0_35)
+      run_case "C0_static_3.5m" baseline_static DAEDALUS_TARGET_DIST=3.5 DAEDALUS_STATIC_VYAW=0.0
+      ;;
+    C0_50)
+      run_case "C0_static_5.0m" baseline_static DAEDALUS_TARGET_DIST=5.0 DAEDALUS_STATIC_VYAW=0.0
+      ;;
+    C1)
+      run_case "C1_sudden_stop_trans" sudden_stop \
+        DAEDALUS_STOP_SPEED=3.5 DAEDALUS_STOP_RANGE=1.35 DAEDALUS_STOP_ACCEL=9.0 \
+        DAEDALUS_STOP_ANGLE_DEG=20.0 DAEDALUS_STOP_DUR=0.45 DAEDALUS_STOP_DUR_ALT=0.0 \
+        DAEDALUS_STOP_VAR_GYRO=0 DAEDALUS_STOP_VYAW=1.5
+      ;;
+    C2)
+      run_case "C2_sudden_stop_const_spin" sudden_stop \
+        DAEDALUS_STOP_SPEED=3.5 DAEDALUS_STOP_RANGE=1.35 DAEDALUS_STOP_ACCEL=9.5 \
+        DAEDALUS_STOP_ANGLE_DEG=0.0 DAEDALUS_STOP_DUR=0.45 DAEDALUS_STOP_DUR_ALT=0.0 \
+        DAEDALUS_STOP_VAR_GYRO=0 DAEDALUS_STOP_VYAW=9.0
+      ;;
+    C3)
+      run_case "C3_var_spin_static_sin5" variable_spin \
+        DAEDALUS_SPIN_WAVE=abs_sin5 DAEDALUS_SPIN_MAX=15.0 DAEDALUS_GYRO_V0=0.6 \
+        DAEDALUS_GYRO_V1=1.8 DAEDALUS_GYRO_V2=1.0 DAEDALUS_SPIN_MOVE_AMP=0.0
+      ;;
+    C4)
+      run_case "C4_var_spin_moving" variable_spin \
+        DAEDALUS_SPIN_WAVE=abs_sin5 DAEDALUS_SPIN_MAX=13.5 DAEDALUS_GYRO_V0=0.6 \
+        DAEDALUS_GYRO_V1=1.8 DAEDALUS_GYRO_V2=1.0 DAEDALUS_SPIN_MOVE_AMP=1.0 \
+        DAEDALUS_SPIN_MOVE_OMEGA=2.2 DAEDALUS_SPIN_MOVE_ANGLE_DEG=15.0
+      ;;
+    C5)
+      run_case "C5_combo_extreme" sudden_stop \
+        DAEDALUS_STOP_SPEED=3.5 DAEDALUS_STOP_RANGE=1.35 DAEDALUS_STOP_ACCEL=10.0 \
+        DAEDALUS_STOP_ANGLE_DEG=20.0 DAEDALUS_STOP_DUR=0.40 DAEDALUS_STOP_DUR_ALT=0.0 \
+        DAEDALUS_STOP_VAR_GYRO=1 DAEDALUS_SPIN_WAVE=abs_sin5 DAEDALUS_SPIN_MAX=13.0 \
+        DAEDALUS_GYRO_V0=0.6 DAEDALUS_GYRO_V1=2.2 DAEDALUS_GYRO_V2=1.0
+      ;;
+    C6)
+      run_case "C6_var_spin_sin26" variable_spin \
+        DAEDALUS_SPIN_WAVE=sin DAEDALUS_SPIN_MEAN=7.5 DAEDALUS_SPIN_AMP=4.0 \
+        DAEDALUS_SPIN_MOD_OMEGA=2.6 DAEDALUS_SPIN_MOVE_AMP=0.8 DAEDALUS_SPIN_MOVE_OMEGA=1.8
+      ;;
+    C7)
+      run_case "C7_const_spin_15" baseline_static DAEDALUS_TARGET_DIST=3.5 DAEDALUS_STATIC_VYAW=15.0
+      ;;
+    C8)
+      run_case "C8_reversal_no_dwell" sudden_stop \
+        DAEDALUS_STOP_SPEED=3.5 DAEDALUS_STOP_RANGE=1.30 DAEDALUS_STOP_ACCEL=9.0 \
+        DAEDALUS_STOP_ANGLE_DEG=15.0 DAEDALUS_STOP_DUR=0.0 DAEDALUS_STOP_DUR_ALT=0.0 \
+        DAEDALUS_STOP_VAR_GYRO=0 DAEDALUS_STOP_VYAW=0.0
+      ;;
+    C9A)
+      run_case "C9A_far7m_static" baseline_static DAEDALUS_TARGET_DIST=7.0 DAEDALUS_STATIC_VYAW=0.0
+      ;;
+    C9B)
+      run_case "C9B_far7m_reversal" sudden_stop \
+        DAEDALUS_TARGET_DIST=7.0 DAEDALUS_STOP_SPEED=3.2 DAEDALUS_STOP_RANGE=1.80 \
+        DAEDALUS_STOP_ACCEL=8.5 DAEDALUS_STOP_ANGLE_DEG=10.0 DAEDALUS_STOP_DUR=0.35 \
+        DAEDALUS_STOP_DUR_ALT=0.0 DAEDALUS_STOP_VAR_GYRO=0 DAEDALUS_STOP_VYAW=0.0
+      ;;
+    C9C)
+      run_case "C9C_far7m_var_spin" variable_spin \
+        DAEDALUS_TARGET_DIST=7.0 DAEDALUS_SPIN_WAVE=abs_sin5 DAEDALUS_SPIN_MAX=12.0 \
+        DAEDALUS_GYRO_V0=0.6 DAEDALUS_GYRO_V1=2.0 DAEDALUS_GYRO_V2=1.0 \
+        DAEDALUS_SPIN_MOVE_AMP=0.9 DAEDALUS_SPIN_MOVE_OMEGA=1.8 DAEDALUS_SPIN_MOVE_ANGLE_DEG=10.0
+      ;;
+    H1)
+      run_case "H1_harsh_static" baseline_static \
+        DAEDALUS_NOISE_PROFILE=harsh DAEDALUS_TARGET_DIST=3.5 DAEDALUS_STATIC_VYAW=0.0
+      ;;
+    H2)
+      run_case "H2_harsh_stop" sudden_stop \
+        DAEDALUS_NOISE_PROFILE=harsh DAEDALUS_STOP_SPEED=3.5 DAEDALUS_STOP_RANGE=1.35 \
+        DAEDALUS_STOP_ACCEL=9.0 DAEDALUS_STOP_ANGLE_DEG=20.0 DAEDALUS_STOP_DUR=0.45 \
+        DAEDALUS_STOP_DUR_ALT=0.0 DAEDALUS_STOP_VAR_GYRO=0 DAEDALUS_STOP_VYAW=1.5
+      ;;
+    H3)
+      run_case "H3_harsh_var_spin" variable_spin \
+        DAEDALUS_NOISE_PROFILE=harsh DAEDALUS_SPIN_WAVE=abs_sin5 DAEDALUS_SPIN_MAX=13.5 \
+        DAEDALUS_GYRO_V0=0.6 DAEDALUS_GYRO_V1=1.8 DAEDALUS_GYRO_V2=1.0 \
+        DAEDALUS_SPIN_MOVE_AMP=1.0 DAEDALUS_SPIN_MOVE_OMEGA=2.2 DAEDALUS_SPIN_MOVE_ANGLE_DEG=15.0
+      ;;
+    H4)
+      run_case "H4_harsh_const_spin_15" baseline_static \
+        DAEDALUS_NOISE_PROFILE=harsh DAEDALUS_TARGET_DIST=3.5 DAEDALUS_STATIC_VYAW=15.0
+      ;;
+    H5)
+      run_case "H5_sluggish_gimbal_stop" sudden_stop \
+        DAEDALUS_NOISE_PROFILE=realistic DAEDALUS_STOP_SPEED=3.5 DAEDALUS_STOP_RANGE=1.35 \
+        DAEDALUS_STOP_ACCEL=9.0 DAEDALUS_STOP_ANGLE_DEG=20.0 DAEDALUS_STOP_DUR=0.45 \
+        DAEDALUS_STOP_DUR_ALT=0.0 DAEDALUS_STOP_VAR_GYRO=0 DAEDALUS_STOP_VYAW=1.5 \
+        DAEDALUS_GIMBAL_KP=14.0 DAEDALUS_GIMBAL_KD=0.02 DAEDALUS_GIMBAL_MAX_YAW_ACC=30.0 \
+        DAEDALUS_CMD_DELAY_MS=22.0 DAEDALUS_CMD_DELAY_JITTER_MS=4.0
+      ;;
+    H6)
+      run_case "H6_sluggish_gimbal_var_spin" variable_spin \
+        DAEDALUS_NOISE_PROFILE=realistic DAEDALUS_SPIN_WAVE=abs_sin5 DAEDALUS_SPIN_MAX=15.0 \
+        DAEDALUS_GYRO_V0=0.6 DAEDALUS_GYRO_V1=1.8 DAEDALUS_GYRO_V2=1.0 DAEDALUS_SPIN_MOVE_AMP=0.0 \
+        DAEDALUS_GIMBAL_KP=14.0 DAEDALUS_GIMBAL_KD=0.02 DAEDALUS_GIMBAL_MAX_YAW_ACC=30.0 \
+        DAEDALUS_CMD_DELAY_MS=22.0 DAEDALUS_CMD_DELAY_JITTER_MS=4.0
+      ;;
+    H7)
+      run_case "H7_harsh_far7m" variable_spin \
+        DAEDALUS_NOISE_PROFILE=harsh DAEDALUS_TARGET_DIST=7.0 DAEDALUS_SPIN_WAVE=abs_sin5 \
+        DAEDALUS_SPIN_MAX=12.0 DAEDALUS_GYRO_V0=0.6 DAEDALUS_GYRO_V1=2.0 DAEDALUS_GYRO_V2=1.0 \
+        DAEDALUS_SPIN_MOVE_AMP=0.9 DAEDALUS_SPIN_MOVE_OMEGA=1.8 DAEDALUS_SPIN_MOVE_ANGLE_DEG=10.0
+      ;;
+    *)
+      echo "Unknown case: ${c}" >&2
+      exit 1
+      ;;
+  esac
+done

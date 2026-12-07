@@ -354,7 +354,10 @@ pub fn update_auto_aim_subscription(
     controller: Res<ControllerState>,
     enabled: Res<SubscribeAutoAim>,
 ) {
-    let active = controller.auto_aim_active();
+    let scenario_auto = std::env::var("DAEDALUS_SCENARIO")
+        .ok()
+        .is_some_and(|s| !s.is_empty());
+    let active = scenario_auto || controller.auto_aim_active();
     if enabled.swap(active, Ordering::AcqRel) != active {
         info!(
             "Auto-aim subscription is now {}.",

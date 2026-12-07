@@ -4,7 +4,7 @@ use crate::robomaster::prelude::{
 };
 use crate::talos::capture::{TalosCaptureContext, TalosFrameStamp};
 use crate::talos::plugin::M_ALIGN_MAT3;
-use avian3d::prelude::AngularVelocity;
+use avian3d::prelude::{AngularVelocity, LinearVelocity};
 use bevy::prelude::*;
 use talos_ipc::*;
 
@@ -51,45 +51,40 @@ fn rune_mode_to_u8(m: &RuneMode) -> u8 {
 fn ros_yaw(global_tf: &GlobalTransform) -> f32 {
     let align_quat = Quat::from_mat3(&M_ALIGN_MAT3);
     let ros_rot = align_quat * global_tf.rotation() * align_quat.inverse();
-    let (_, _, yaw) = ros_rot.to_euler(EulerRot::ZYX);
+    let (yaw, _, _) = ros_rot.to_euler(EulerRot::ZYX);
     yaw
 }
 
-pub fn publish_ground_truth_system(
-    context: Option<Res<TalosCaptureContext>>,
-    frame_stamp: Res<TalosFrameStamp>,
-    infantry_query: Query<
-        (&GlobalTransform, Option<&AngularVelocity>, &Infantry),
-        Without<Controlled>,
+pub fn build_ground_truth_batch<'a>(
+    frame_seq: u64,
+    timestamp_ns: u64,
+    all_robots: impl Iterator<
+        Item = (
+            &'a GlobalTransform,
+            Option<&'a LinearVelocity>,
+            Option<&'a AngularVelocity>,
+            &'a Infantry,
+        ),
     >,
-    controlled_query: Query<
-        (&GlobalTransform, Option<&AngularVelocity>, &Infantry),
-        With<Controlled>,
+    runes: impl Iterator<
+        Item = (
+            &'a GlobalTransform,
+            &'a Transform,
+            &'a PowerRune,
+            &'a PowerRuneMechanism,
+            &'a PowerRuneRotation,
+        ),
     >,
-    rune_query: Query<(
-        &GlobalTransform,
-        &Transform,
-        &PowerRune,
-        &PowerRuneMechanism,
-        &PowerRuneRotation,
-    )>,
-) {
-    let Some(ctx) = context else {
-        return;
-    };
-
-    let frame_seq = frame_stamp.frame_seq;
-    let timestamp_ns = frame_stamp.timestamp_ns;
-
+) -> GroundTruthBatch {
     let mut batch = GroundTruthBatch::default();
     batch.frame_seq = frame_seq;
     batch.timestamp_ns = timestamp_ns;
 
-    // Collect robot ground truth from all infantry robots
-    let all_robots = infantry_query.iter().chain(controlled_query.iter());
-
-    for (global_tf, ang_vel, infantry) in all_robots {
+    for (global_tf, lin_vel, ang_vel, infantry) in all_robots {
         let pos_ros = to_ros_vec3(global_tf.translation());
+        let vel_ros = lin_vel
+            .map(|lv| to_ros_vec3(lv.0))
+            .unwrap_or(Vec3::ZERO);
         let team = &infantry.team;
         let config = infantry.config;
 
@@ -104,6 +99,10 @@ pub fn publish_ground_truth_system(
 
         if (batch.target_count as usize) < GROUND_TRUTH_MAX_TARGETS {
             let idx = batch.target_count as usize;
+            let mut pad = [0u8; 24];
+            pad[0..4].copy_from_slice(&vel_ros.x.to_le_bytes());
+            pad[4..8].copy_from_slice(&vel_ros.y.to_le_bytes());
+            pad[8..12].copy_from_slice(&vel_ros.z.to_le_bytes());
             batch.targets[idx] = GroundTruthTarget {
                 frame_seq,
                 timestamp_ns,
@@ -114,23 +113,18 @@ pub fn publish_ground_truth_system(
                 position: [pos_ros.x, pos_ros.y, pos_ros.z],
                 vyaw,
                 yaw,
-                _pad: [0; 24],
+                _pad: pad,
             };
             batch.target_count += 1;
         }
     }
 
-    // Collect rune ground truth
-    for (global_tf, local_tf, power_rune, mechanism, rotation) in rune_query.iter() {
+    for (global_tf, local_tf, power_rune, mechanism, rotation) in runes {
         if (batch.rune_count as usize) >= GROUND_TRUTH_MAX_RUNES {
             break;
         }
 
         let pos_ros = to_ros_vec3(global_tf.translation());
-
-        // Extract current rotation angle around the actual rune axis (-1, 0, -1).
-        // The rune rotates via `rotate_local_axis(direction, angle)`, so we must
-        // project the quaternion back onto that axis — not extract an Euler X angle.
         let rune_axis = Dir3::from_xyz(-1.0, 0.0, -1.0).unwrap();
         let (axis, angle) = local_tf.rotation.to_axis_angle();
         let current_angle = angle * axis.dot(*rune_axis).signum();
@@ -174,6 +168,50 @@ pub fn publish_ground_truth_system(
         };
         batch.rune_count += 1;
     }
+
+    batch
+}
+
+pub fn publish_ground_truth_system(
+    context: Option<Res<TalosCaptureContext>>,
+    frame_stamp: Res<TalosFrameStamp>,
+    infantry_query: Query<
+        (
+            &GlobalTransform,
+            Option<&LinearVelocity>,
+            Option<&AngularVelocity>,
+            &Infantry,
+        ),
+        Without<Controlled>,
+    >,
+    controlled_query: Query<
+        (
+            &GlobalTransform,
+            Option<&LinearVelocity>,
+            Option<&AngularVelocity>,
+            &Infantry,
+        ),
+        With<Controlled>,
+    >,
+    rune_query: Query<(
+        &GlobalTransform,
+        &Transform,
+        &PowerRune,
+        &PowerRuneMechanism,
+        &PowerRuneRotation,
+    )>,
+) {
+    let Some(ctx) = context else {
+        return;
+    };
+
+    let all_robots = infantry_query.iter().chain(controlled_query.iter());
+    let batch = build_ground_truth_batch(
+        frame_stamp.frame_seq,
+        frame_stamp.timestamp_ns,
+        all_robots,
+        rune_query.iter(),
+    );
 
     if let Ok(mut publisher) = ctx.publisher.lock() {
         publisher.publish_ground_truth(&batch);

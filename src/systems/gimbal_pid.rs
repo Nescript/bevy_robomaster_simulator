@@ -2,12 +2,19 @@ use bevy::prelude::*;
 
 use crate::components::{Controlled, InfantryChassis, InfantryGimbal, InfantryLaunchOffset};
 use crate::config::{GimbalAxisPidConfig, SimulationConfig};
+use crate::noise::{GimbalNoiseState, NoiseConfig};
+
+fn env_f32_opt(name: &str) -> Option<f32> {
+    std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok())
+}
 
 /// Absolute muzzle-frame aim target produced by an external auto-aim solver.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GimbalAimTarget {
     pub yaw: f32,
     pub pitch: f32,
+    pub ff_yaw_rate: f32,
+    pub ff_pitch_rate: f32,
 }
 
 impl GimbalAimTarget {
@@ -16,6 +23,22 @@ impl GimbalAimTarget {
         Self {
             yaw: yaw_deg.to_radians(),
             pitch: (pitch_deg - 90.0).to_radians(),
+            ff_yaw_rate: 0.0,
+            ff_pitch_rate: 0.0,
+        }
+    }
+
+    pub fn from_solver_degrees_with_ff(
+        yaw_deg: f32,
+        pitch_deg: f32,
+        ff_yaw_rate: f32,
+        ff_pitch_rate: f32,
+    ) -> Self {
+        Self {
+            yaw: yaw_deg.to_radians(),
+            pitch: (pitch_deg - 90.0).to_radians(),
+            ff_yaw_rate,
+            ff_pitch_rate,
         }
     }
 
@@ -29,18 +52,39 @@ impl GimbalAimTarget {
 struct AxisPid {
     integral: f32,
     previous_error: f32,
+    current_rate: f32,
 }
 
 impl AxisPid {
-    /// Angular rate command (rad/s) for this axis given the current error.
-    fn step(&mut self, error: f32, config: &GimbalAxisPidConfig, dt: f32) -> f32 {
+    /// Angular rate command (rad/s) for this axis given the current error, feedforward rate, and accel bound.
+    fn step_with_dynamics(
+        &mut self,
+        error: f32,
+        ff_rate: f32,
+        config: &GimbalAxisPidConfig,
+        max_accel: f32,
+        dt: f32,
+    ) -> f32 {
         self.integral =
             (self.integral + error * dt).clamp(-config.integral_limit, config.integral_limit);
         let derivative = (error - self.previous_error) / dt;
         self.previous_error = error;
 
-        let rate = error * config.kp + self.integral * config.ki + derivative * config.kd;
-        rate.clamp(-config.max_rate, config.max_rate)
+        let desired_rate =
+            (error * config.kp + self.integral * config.ki + derivative * config.kd + ff_rate)
+                .clamp(-config.max_rate, config.max_rate);
+        if max_accel > 0.0 {
+            let max_delta = max_accel * dt;
+            self.current_rate =
+                self.current_rate + (desired_rate - self.current_rate).clamp(-max_delta, max_delta);
+        } else {
+            self.current_rate = desired_rate;
+        }
+        self.current_rate
+    }
+
+    fn step(&mut self, error: f32, config: &GimbalAxisPidConfig, dt: f32) -> f32 {
+        self.step_with_dynamics(error, 0.0, config, 0.0, dt)
     }
 }
 
@@ -105,10 +149,12 @@ fn tracking_error(
 }
 
 /// Replaces the direct pose snap that auto-aim used to apply: the solver target is
-/// tracked by a rate-limited PID loop so the gimbal moves like an actuated axis.
+/// tracked by a rate- and acceleration-limited PID+FF loop with mechanical jitter overlay.
 pub fn gimbal_pid_controls(
     time: Res<Time>,
     config: Res<SimulationConfig>,
+    noise_cfg: Res<NoiseConfig>,
+    mut noise_state: ResMut<GimbalNoiseState>,
     gimbal: Option<
         Single<
             (
@@ -135,30 +181,70 @@ pub fn gimbal_pid_controls(
     }
 
     let (mut gimbal_transform, gimbal_global, mut gimbal_data, mut tracker) = gimbal.into_inner();
+    let nominal_local = Quat::from_euler(EulerRot::YXZ, gimbal_data.local_yaw, gimbal_data.pitch, 0.0);
+    let chassis_world = gimbal_global.rotation() * gimbal_transform.rotation.inverse();
+    let nominal_gimbal_world = chassis_world * nominal_local;
+    let mount_rel = gimbal_global.rotation().inverse() * muzzle.rotation();
+    let nominal_muzzle_world = nominal_gimbal_world * mount_rel;
 
-    // Error is measured on the muzzle, so chassis motion shows up as tracking error
-    // instead of being cancelled out by a one-shot correction.
     let error = tracking_error(
         tracker.target().rotation(),
-        gimbal_transform.rotation,
-        gimbal_global.rotation(),
-        muzzle.rotation(),
+        nominal_local,
+        nominal_gimbal_world,
+        nominal_muzzle_world,
     );
     let (yaw_error, pitch_error) = (error.x, error.y);
     let pid = &config.vehicle.gimbal_pid;
-    let yaw_rate = tracker.yaw.step(yaw_error, &pid.yaw, dt);
-    let pitch_rate = tracker.pitch.step(pitch_error, &pid.pitch, dt);
 
-    (gimbal_data.local_yaw, gimbal_data.pitch, _) =
-        gimbal_transform.rotation.to_euler(EulerRot::YXZ);
+    let scenario_active = std::env::var("DAEDALUS_SCENARIO")
+        .ok()
+        .is_some_and(|s| !s.is_empty());
+    let mut yaw_cfg = pid.yaw.clone();
+    let mut pitch_cfg = pid.pitch.clone();
+    let mut max_yaw_acc = env_f32_opt("DAEDALUS_GIMBAL_MAX_YAW_ACC").unwrap_or(0.0);
+    let mut max_pitch_acc = env_f32_opt("DAEDALUS_GIMBAL_MAX_PITCH_ACC").unwrap_or(0.0);
+    if scenario_active {
+        yaw_cfg.kp = env_f32_opt("DAEDALUS_GIMBAL_KP").unwrap_or(24.0);
+        yaw_cfg.ki = env_f32_opt("DAEDALUS_GIMBAL_KI").unwrap_or(0.0);
+        yaw_cfg.kd = env_f32_opt("DAEDALUS_GIMBAL_KD").unwrap_or(0.05);
+        yaw_cfg.max_rate = env_f32_opt("DAEDALUS_GIMBAL_MAX_RATE").unwrap_or(25.0);
+        pitch_cfg.kp = env_f32_opt("DAEDALUS_GIMBAL_PITCH_KP").unwrap_or(24.0);
+        pitch_cfg.ki = env_f32_opt("DAEDALUS_GIMBAL_PITCH_KI").unwrap_or(0.0);
+        pitch_cfg.kd = env_f32_opt("DAEDALUS_GIMBAL_PITCH_KD").unwrap_or(0.05);
+        pitch_cfg.max_rate = env_f32_opt("DAEDALUS_GIMBAL_MAX_RATE").unwrap_or(25.0);
+        if max_yaw_acc <= 0.0 {
+            max_yaw_acc = 55.0;
+        }
+        if max_pitch_acc <= 0.0 {
+            max_pitch_acc = 90.0;
+        }
+    }
+
+    let ff_yaw = tracker.target().ff_yaw_rate;
+    let ff_pitch = tracker.target().ff_pitch_rate;
+    let yaw_rate = tracker
+        .yaw
+        .step_with_dynamics(yaw_error, ff_yaw, &yaw_cfg, max_yaw_acc, dt);
+    let pitch_rate = tracker
+        .pitch
+        .step_with_dynamics(pitch_error, ff_pitch, &pitch_cfg, max_pitch_acc, dt);
+
+    noise_state.step(dt, &noise_cfg, yaw_rate.hypot(pitch_rate));
+
     gimbal_data.local_yaw += yaw_rate * dt;
     gimbal_data.pitch = (gimbal_data.pitch + pitch_rate * dt).clamp(
         -config.vehicle.gimbal_pitch_limit,
         config.vehicle.gimbal_pitch_limit,
     );
 
-    gimbal_transform.rotation =
-        Quat::from_euler(EulerRot::YXZ, gimbal_data.local_yaw, gimbal_data.pitch, 0.0);
+    let (jitter_yaw, jitter_pitch) = noise_state.total_mechanical_offset_rad(&noise_cfg);
+    let phys_yaw = gimbal_data.local_yaw + jitter_yaw;
+    let phys_pitch = (gimbal_data.pitch + jitter_pitch).clamp(
+        -config.vehicle.gimbal_pitch_limit,
+        config.vehicle.gimbal_pitch_limit,
+    );
+
+    gimbal_transform.rotation = Quat::from_euler(EulerRot::YXZ, phys_yaw, phys_pitch, 0.0);
 }
 
 #[cfg(test)]
@@ -188,6 +274,8 @@ mod tests {
         let mut tracker = GimbalAimTracker::new(GimbalAimTarget {
             yaw: 0.0,
             pitch: 0.0,
+            ff_yaw_rate: 0.0,
+            ff_pitch_rate: 0.0,
         });
         let yaw_config = axis(10.0, 20.0);
         let pitch_config = axis(4.0, 1.0);
@@ -204,6 +292,8 @@ mod tests {
         let mut tracker = GimbalAimTracker::new(GimbalAimTarget {
             yaw: 0.0,
             pitch: 0.0,
+            ff_yaw_rate: 0.0,
+            ff_pitch_rate: 0.0,
         });
         let config = axis(0.0, 20.0);
 
@@ -232,6 +322,8 @@ mod tests {
         let mut tracker = GimbalAimTracker::new(GimbalAimTarget {
             yaw: 0.0,
             pitch: 0.0,
+            ff_yaw_rate: 0.0,
+            ff_pitch_rate: 0.0,
         });
         tracker.yaw.step(0.1, &axis(10.0, 20.0), 0.01);
         let integral = tracker.yaw.integral;
@@ -239,6 +331,8 @@ mod tests {
         tracker.retarget(GimbalAimTarget {
             yaw: 0.5,
             pitch: 0.1,
+            ff_yaw_rate: 0.0,
+            ff_pitch_rate: 0.0,
         });
 
         assert_eq!(tracker.yaw.integral, integral);
@@ -277,6 +371,8 @@ mod tests {
         let mut tracker = GimbalAimTracker::new(GimbalAimTarget {
             yaw: 0.0,
             pitch: 0.0,
+            ff_yaw_rate: 0.0,
+            ff_pitch_rate: 0.0,
         });
         let yaw_config = axis(10.0, 20.0);
         let pitch_config = axis(6.0, 20.0);

@@ -3,6 +3,7 @@ mod capture;
 mod components;
 mod config;
 mod handler;
+mod noise;
 mod robomaster;
 mod scene;
 mod setup;
@@ -21,6 +22,7 @@ use bevy::diagnostic::{FrameTimeDiagnosticsPlugin, LogDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::render::settings::{InstanceFlags, RenderCreation, WgpuSettings, WgpuSettingsPriority};
 use bevy::render::{RenderPlugin, RenderSystems};
+use bevy::time::TimeUpdateStrategy;
 use bevy::window::PresentMode;
 use bevy::winit::WinitSettings;
 use bevy_inspector_egui::bevy_egui::EguiPlugin;
@@ -30,6 +32,7 @@ use std::sync::atomic::AtomicBool;
 use crate::components::{CameraMode, FollowingType, ProjectileCooldown, SubscribeAutoAim};
 use crate::config::{ConfigPlugin, SimulationConfig};
 use crate::handler::{on_activate, on_hit};
+use crate::noise::{GimbalNoiseState, NoiseConfig};
 use crate::robomaster::prelude::RoboMasterPlugins;
 use crate::setup::setup;
 use crate::statistic::ProjectileStatistics;
@@ -39,8 +42,9 @@ use crate::systems::{
     controller_shoot_pressed, dart_launch, following_controls, freecam_controls, gimbal_controls,
     gimbal_pid_controls, projectile_aerodynamics, projectile_launch, remote_gimbal_controls,
     remote_vehicle_controls, sample_gamepad_controller, sample_keyboard_controller,
-    screenshot_on_f2, screenshot_saving, setup_projectile, switch_slapper_control, uav_launch,
-    update_auto_aim_subscription, update_chassis_observation, update_help_text, vehicle_controls,
+    scenario_driver_system, screenshot_on_f2, screenshot_saving, setup_projectile,
+    switch_slapper_control, tick_projectile_cooldown, uav_launch, update_auto_aim_subscription,
+    update_chassis_observation, update_help_text, vehicle_controls,
 };
 use bevy_metalfx::MetalFxPlugin;
 
@@ -137,10 +141,29 @@ fn main() {
         }
     }
 
+    let noise_cfg = NoiseConfig::from_env();
+    let noise_state = GimbalNoiseState::from_config(&noise_cfg);
+    let scenario_cooldown = std::env::var("DAEDALUS_FIRE_COOLDOWN")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+        .unwrap_or_else(|| {
+            if std::env::var("DAEDALUS_SCENARIO")
+                .ok()
+                .is_some_and(|s| !s.is_empty())
+            {
+                0.08
+            } else {
+                config.projectile.cooldown
+            }
+        })
+        .max(0.01);
+
     app.add_plugins(RoboMasterPlugins)
         .add_plugins(MetalFxPlugin)
         .add_plugins(crate::scene::ScenePlugin)
         .add_plugins(ConfigPlugin)
+        .insert_resource(noise_cfg)
+        .insert_resource(noise_state)
         .init_resource::<CameraMode>()
         .init_resource::<ProjectileStatistics>()
         .init_resource::<ChassisObservationFrame>()
@@ -152,10 +175,27 @@ fn main() {
         .insert_resource(fixed_time_from_config(&config))
         .insert_resource(SubscribeAutoAim(AtomicBool::new(false)))
         .insert_resource(ProjectileCooldown(Timer::from_seconds(
-            config.projectile.cooldown,
+            scenario_cooldown,
             TimerMode::Once,
-        )))
-        .add_systems(Startup, (setup, setup_projectile))
+        )));
+
+    if let Some(fixed_dt_ms) = std::env::var("DAEDALUS_FIXED_DT_MS")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|&v| v.is_finite() && v > 0.0)
+    {
+        let clamped_ms = fixed_dt_ms.clamp(1.0, 100.0);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f64(clamped_ms * 1e-3),
+        ));
+        info!(
+            "Using deterministic ManualDuration frame step: {:.3} ms ({:.1} Hz)",
+            clamped_ms,
+            1000.0 / clamped_ms
+        );
+    }
+
+    app.add_systems(Startup, (setup, setup_projectile))
         .add_observer(on_hit)
         .add_observer(on_activate)
         .configure_sets(
@@ -181,6 +221,7 @@ fn main() {
                     switch_slapper_control,
                     vehicle_controls.run_if(|mode: Res<CameraMode>| mode.0 != FollowingType::Free),
                     remote_vehicle_controls,
+                    scenario_driver_system,
                     gimbal_controls,
                     gimbal_pid_controls.run_if(|enabled: Res<SubscribeAutoAim>| {
                         enabled.load(std::sync::atomic::Ordering::Acquire)
@@ -190,7 +231,8 @@ fn main() {
                     .chain()
                     .in_set(GameplaySystems::Input),
                 // GameLogic phase
-                (change_appearance, update_help_text).in_set(GameplaySystems::GameLogic),
+                (tick_projectile_cooldown, change_appearance, update_help_text)
+                    .in_set(GameplaySystems::GameLogic),
                 // Camera phase
                 (
                     freecam_controls.run_if(|mode: Res<CameraMode>| mode.0 == FollowingType::Free),

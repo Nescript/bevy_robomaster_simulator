@@ -12,3 +12,17 @@ screenshot-*.png
 /build/
 build.sh
 env.sh
+daedalus_*.log
+.pkgconfig/
+.tmp_goal_eval/
+.pi/
+.pi-subagents/
+real2sim_bags*/
+real2sim_trajs/
+real2sim/bags/
+real2sim/build_p1/
+real2sim/logs/
+real2sim/traces/
+eval_client/build/
+eval_client/logs/
+eval_client/diag_frame.png

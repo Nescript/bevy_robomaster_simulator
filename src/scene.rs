@@ -46,7 +46,23 @@ struct SceneAssets {
 
 impl SceneAssets {
     fn load(assets: &AssetServer) -> Self {
+        let scenario = std::env::var("DAEDALUS_SCENARIO")
+            .ok()
+            .is_some_and(|s| !s.is_empty());
         let scene = |path: &'static str| assets.load(GltfAssetLabel::Scene(0).from_asset(path));
+        if scenario {
+            return Self {
+                ground: Handle::default(),
+                calibration: Handle::default(),
+                outpost: Handle::default(),
+                tech_core: Handle::default(),
+                power_rune: Handle::default(),
+                robots: RobotAssets {
+                    infantry: scene("vehicle.glb"),
+                    hero: Handle::default(),
+                },
+            };
+        }
         Self {
             ground: scene("GROUND.glb"),
             calibration: scene("CALIB.glb"),
@@ -153,6 +169,39 @@ async fn initialize_scene(w: &AsyncWorld) -> SceneResult<()> {
 }
 
 async fn load_map(w: &AsyncWorld, assets: SceneAssets) -> SceneResult<LoadedMap> {
+    if std::env::var("DAEDALUS_SCENARIO")
+        .ok()
+        .is_some_and(|s| !s.is_empty())
+    {
+        w.with_world(|world| {
+            let mesh = world
+                .resource_mut::<Assets<Mesh>>()
+                .add(Cuboid::new(50.0, 0.2, 50.0));
+            let material = world
+                .resource_mut::<Assets<StandardMaterial>>()
+                .add(StandardMaterial {
+                    base_color: Color::srgb(0.18, 0.19, 0.21),
+                    perceptual_roughness: 0.9,
+                    reflectance: 0.1,
+                    ..default()
+                });
+            world.spawn((
+                GroundRoot,
+                RigidBody::Static,
+                Collider::cuboid(50.0, 0.2, 50.0),
+                Friction::new(0.5),
+                GameLayer::environment_collision_layers(),
+                Mesh3d(mesh),
+                MeshMaterial3d(material),
+                Transform::from_xyz(0.0, -0.1, 0.0),
+            ));
+        })
+        .await;
+        return Ok(LoadedMap {
+            robots: assets.robots,
+        });
+    }
+
     let layers = GameLayer::environment_collision_layers();
     let trimesh = || {
         ColliderConstructorHierarchy::new(ColliderConstructor::TrimeshFromMeshWithConfig(
@@ -251,6 +300,55 @@ async fn load_map(w: &AsyncWorld, assets: SceneAssets) -> SceneResult<LoadedMap>
 
 impl LoadedMap {
     async fn spawn_robots(self, w: &AsyncWorld) -> SceneResult<()> {
+        let scenario = std::env::var("DAEDALUS_SCENARIO").ok().filter(|s| !s.is_empty());
+        if scenario.is_some() {
+            // Robots last, so they can never become dynamic over an empty world.
+            let player = w
+                .spawn(
+                    WorldAssetRoot(self.robots.infantry.clone()),
+                    (
+                        Transform::from_xyz(0.0, 0.232, 0.0),
+                        Infantry::new(Team::Red, INFANTRY_THREE_CONFIG),
+                        Controlled,
+                    ),
+                )
+                .await?;
+            w.run(setup_vehicle, player).await;
+
+            let target_dist = std::env::var("DAEDALUS_TARGET_DIST")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(3.5);
+            let (init_x, init_z) = if scenario.as_deref() == Some("sudden_stop") {
+                let range = std::env::var("DAEDALUS_STOP_RANGE")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(1.20);
+                let angle_rad = std::env::var("DAEDALUS_STOP_ANGLE_DEG")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(0.0)
+                    .to_radians();
+                (-range * angle_rad.cos(), -target_dist - range * angle_rad.sin())
+            } else {
+                (0.0, -target_dist)
+            };
+            let slapper = w
+                .spawn(
+                    WorldAssetRoot(self.robots.infantry.clone()),
+                    (
+                        Transform::from_xyz(init_x, 0.232, init_z),
+                        Infantry::new(Team::Blue, INFANTRY_THREE_CONFIG),
+                        SlapperInfantry,
+                        ActiveSlapper,
+                    ),
+                )
+                .await?;
+            w.run(setup_vehicle, slapper).await;
+
+            return Ok(());
+        }
+
         // Robots last, so they can never become dynamic over an empty world.
         let player = w
             .spawn(

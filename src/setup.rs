@@ -174,6 +174,27 @@ pub fn setup_vehicle(
         AngularDamping(50.0),
     ));
 
+    if let Ok(scenario) = std::env::var("DAEDALUS_SCENARIO")
+        && !scenario.is_empty()
+    {
+        let scripted = matches!(
+            scenario.as_str(),
+            "baseline_static" | "sudden_stop" | "variable_spin"
+        );
+        if !is_local && is_active && scripted {
+            commands.entity(root).insert((
+                Friction::ZERO,
+                LinearDamping(0.0),
+                AngularDamping(0.0),
+                LockedAxes::new().lock_rotation_x().lock_rotation_z(),
+            ));
+        } else {
+            commands.entity(root).insert(
+                LockedAxes::new().lock_rotation_x().lock_rotation_z(),
+            );
+        }
+    }
+
     query.children.iter_descendants(root).for_each(|e| {
         commands.entity(e).insert(vehicle_armor_collision_layers);
     });
@@ -185,7 +206,23 @@ pub fn setup_vehicle(
         ScanArmor::new(team, config.armor),
     ));
     let gimbal = iter.exact("GIMBAL").one().unwrap();
-    commands.entity(gimbal).insert(InfantryGimbal::default());
+    let scenario_active = std::env::var("DAEDALUS_SCENARIO")
+        .ok()
+        .is_some_and(|s| !s.is_empty());
+    if is_local && scenario_active {
+        commands.entity(gimbal).insert((
+            Transform::from_rotation(Quat::from_rotation_x(-25.0_f32.to_radians())),
+            InfantryGimbal {
+                local_yaw: 0.0,
+                pitch: -25.0_f32.to_radians(),
+            },
+            crate::systems::GimbalAimTracker::new(
+                crate::systems::GimbalAimTarget::from_solver_degrees(0.0, 2.5),
+            ),
+        ));
+    } else {
+        commands.entity(gimbal).insert(InfantryGimbal::default());
+    }
     if is_local {
         let q = query.of(gimbal).flatten();
         commands

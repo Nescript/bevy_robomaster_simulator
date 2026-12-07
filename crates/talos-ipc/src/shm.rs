@@ -34,9 +34,12 @@ impl From<io::Error> for ShmError {
 
 /// 获取共享内存文件路径
 fn shm_path(name: &str) -> PathBuf {
-    // 使用 /tmp 目录，移除开头的 '/'
     let clean_name = name.trim_start_matches('/');
-    PathBuf::from("/tmp").join(clean_name)
+    let dir = std::env::var("TALOS_SHM_DIR")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/home/nesc/track_ws/.talos_shm".to_string());
+    PathBuf::from(dir).join(clean_name)
 }
 
 /// RAII 封装的共享内存区域
@@ -53,6 +56,9 @@ impl ShmRegion {
     /// 创建新的共享内存区域 (生产者)
     pub fn create(name: &str, size: usize) -> Result<Self, ShmError> {
         let path = shm_path(name);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
 
         // 创建或覆盖文件
         let mut file = OpenOptions::new()
