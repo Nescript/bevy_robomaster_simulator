@@ -28,6 +28,9 @@ impl GameLayer {
     }
 
     pub fn vehicle_body_collision_layers(is_self: bool) -> CollisionLayers {
+        // The root chassis cylinder (r=0.2594m + 0.005m margin) encloses the
+        // armor plates (r~0.255m), so it must NOT collide with projectiles or
+        // it intercepts frontal armor hits before they reach the armor colliders.
         if is_self {
             CollisionLayers::new(
                 Self::VehicleSelf,
@@ -71,6 +74,8 @@ impl GameLayer {
     }
 
     pub fn projectile_collision_layers(is_self: bool) -> CollisionLayers {
+        // VehicleOther/VehicleSelf include both the root body cylinder and armor
+        // descendants. The opposing body adds the reciprocal projectile filter.
         if is_self {
             CollisionLayers::new(
                 Self::ProjectileSelf,
@@ -126,13 +131,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn self_projectile_ignores_self_vehicle_and_projectiles() {
-        let projectile = GameLayer::projectile_collision_layers(true);
+    fn projectiles_ignore_friendly_vehicle_and_all_projectiles() {
+        let self_projectile = GameLayer::projectile_collision_layers(true);
+        let other_projectile = GameLayer::projectile_collision_layers(false);
 
-        assert!(!projectile.interacts_with(GameLayer::vehicle_body_collision_layers(true)));
-        assert!(!projectile.interacts_with(GameLayer::vehicle_armor_collision_layers(true)));
-        assert!(!projectile.interacts_with(GameLayer::projectile_collision_layers(true)));
-        assert!(!projectile.interacts_with(GameLayer::projectile_collision_layers(false)));
+        assert!(!self_projectile.interacts_with(GameLayer::vehicle_body_collision_layers(true)));
+        assert!(!self_projectile.interacts_with(GameLayer::vehicle_armor_collision_layers(true)));
+        assert!(!other_projectile.interacts_with(GameLayer::vehicle_body_collision_layers(false)));
+        assert!(!other_projectile.interacts_with(GameLayer::vehicle_armor_collision_layers(false)));
+        assert!(!self_projectile.interacts_with(GameLayer::projectile_collision_layers(true)));
+        assert!(!self_projectile.interacts_with(GameLayer::projectile_collision_layers(false)));
+        assert!(!other_projectile.interacts_with(GameLayer::projectile_collision_layers(true)));
+        assert!(!other_projectile.interacts_with(GameLayer::projectile_collision_layers(false)));
     }
 
     #[test]
@@ -147,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn projectiles_do_not_hit_vehicle_body_colliders() {
+    fn vehicle_body_cylinder_does_not_occlude_armor_from_projectiles() {
         let self_projectile = GameLayer::projectile_collision_layers(true);
         let other_projectile = GameLayer::projectile_collision_layers(false);
 

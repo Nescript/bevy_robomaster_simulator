@@ -9,6 +9,7 @@ use crate::components::{
     ProjectileSetting,
 };
 use crate::config::SimulationConfig;
+use crate::noise::{GimbalNoiseState, NoiseConfig};
 use crate::robomaster::prelude::Projectile;
 use crate::statistic::ProjectileStatistics;
 use crate::systems::{ControllerState, request_controller_rumble};
@@ -35,11 +36,16 @@ pub fn setup_projectile(
     ));
 }
 
+pub fn tick_projectile_cooldown(time: Res<Time>, mut cooldown: ResMut<ProjectileCooldown>) {
+    cooldown.tick(time.delta());
+}
+
 pub fn projectile_launch(
-    time: Res<Time>,
     mut cooldown: ResMut<ProjectileCooldown>,
     mut stats: ResMut<ProjectileStatistics>,
     config: Res<SimulationConfig>,
+    noise_cfg: Res<NoiseConfig>,
+    mut noise_state: ResMut<GimbalNoiseState>,
     _asset_server: Res<AssetServer>,
     mut commands: Commands,
     controller: Option<Res<ControllerState>>,
@@ -55,20 +61,28 @@ pub fn projectile_launch(
     >,
     launch_offset: Single<&Transform, (With<Controlled>, With<InfantryLaunchOffset>)>,
 ) {
-    cooldown.tick(time.delta());
     if !cooldown.is_finished() {
         return;
     }
     cooldown.reset();
 
     stats.increase_launch();
-    let direction = (gimbal.0.rotation() * launch_offset.rotation)
+    let base_dir = (gimbal.0.rotation() * launch_offset.rotation)
         .mul_vec3(Vec3::Y)
         .normalize_or_zero();
-    if direction == Vec3::ZERO {
+    if base_dir == Vec3::ZERO {
         return;
     }
-    let vel = infantry.1.0 + direction * config.projectile.speed;
+    let (speed_delta, yaw_spread, pitch_spread) =
+        noise_state.sample_projectile_perturbation(&noise_cfg);
+    noise_state.trigger_recoil(&noise_cfg);
+
+    let right = base_dir.cross(Vec3::Y).normalize_or(Vec3::X);
+    let up = right.cross(base_dir).normalize_or(Vec3::Y);
+    let direction = (base_dir + right * yaw_spread.tan() + up * pitch_spread.tan())
+        .normalize_or_zero();
+    let launch_speed = (config.projectile.speed + speed_delta).max(10.0);
+    let vel = infantry.1.0 + direction * launch_speed;
     commands.spawn((
         RigidBody::Dynamic,
         Collider::sphere(config.projectile.diameter / 2.0),
@@ -106,7 +120,12 @@ pub fn projectile_aerodynamics(
     mut projectiles: Query<Forces, (With<Projectile>, Without<DartProjectile>)>,
 ) {
     let aero = &config.projectile.aerodynamics;
-    if !aero.enabled {
+    let aero_enabled = match std::env::var("DAEDALUS_AERO_ENABLED").ok().as_deref() {
+        Some("1") | Some("true") => true,
+        Some("0") | Some("false") => false,
+        _ => aero.enabled || std::env::var("DAEDALUS_SCENARIO").is_ok_and(|s| !s.is_empty()),
+    };
+    if !aero_enabled {
         return;
     }
 

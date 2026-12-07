@@ -18,9 +18,9 @@ enabled = true
 
 [render]
 # Expensive on large scenes; disable for higher FPS.
-shadows = true
+shadows = false
 # Main on-screen camera anti-aliasing.
-main_camera_fxaa = true
+main_camera_fxaa = false
 # Enables Apple's MetalFX temporal scaler for color 3D cameras on macOS.
 metalfx_temporal = true
 # Enables MetalFX frame interpolation after temporal upscaling.
@@ -55,13 +55,13 @@ fixed_hz = 120.0                # fixed physics ticks per second
 substep_count = 8               # physics substeps per fixed tick
 
 [vehicle]
-rotation_speed = 7.42            # rad/s - chassis rotation speed
+rotation_speed = 15          # rad/s - chassis rotation speed
 yaw_acceleration = 20.0          # rad/s^2 - constant yaw acceleration (quadratic yaw curve)
 tilt_rotation_speed = 3.0        # rad/s - chassis roll/pitch swing speed
 gimbal_rotation_speed = 3.0     # rad/s - gimbal rotation speed
 gimbal_pitch_limit = 0.785      # rad - gimbal pitch limit (~45 degrees)
-max_speed = 6.0                 # m/s - maximum vehicle speed
-linear_acceleration = 6.0       # m/s^2 - linear acceleration
+max_speed = 10.0                 # m/s - maximum vehicle speed
+linear_acceleration = 10.0       # m/s^2 - linear acceleration
 acceleration_exponent = 2.5    # exponent for non-linear acceleration curve
 
 # Closed-loop tracking of external auto-aim (Talos/ROS2) gimbal commands.
@@ -88,7 +88,7 @@ half_trackwidth_m = 0.15        # half of left-right wheel spacing (m)
 [projectile]
 lifetime = 5.0                  # seconds - projectile lifetime
 speed = 25.0                    # m/s - initial speed
-cooldown = 0.05                  # seconds - fire cooldown
+cooldown = 0.04                  # seconds - fire cooldown
 diameter = 0.017                # meters - projectile diameter (17mm)
 mass = 0.0032                    # kg - projectile mass (17g)
 friction = 1.1                  # friction coefficient
@@ -96,7 +96,7 @@ linear_damping = 0.0            # linear damping (set to 0 for physics-based dra
 uav_vel = 5.0
 uav_size = 0.5
 [projectile.aerodynamics]
-enabled = false                  # enable aerodynamic forces
+enabled = true                   # enable aerodynamic forces by default (anti-cheat realistic ballistics)
 air_density = 1.225             # kg/m^3 - air density at sea level
 drag_coefficient = 0.22516         # Cd - smooth sphere drag coefficient
 wind = [0.0, 0.0, 0.0]          # m/s - wind velocity in world coordinates
