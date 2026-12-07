@@ -7,7 +7,14 @@ WARMUP="${3:-3}"
 EXTRA_ARGS="${4:-}"
 
 SIM_DIR="/home/nesc/track_ws/daedalus_sim"
-SHM_DIR="/home/nesc/track_ws/.talos_shm"
+AUTO_SHM=0
+if [ -n "${TALOS_SHM_DIR:-}" ]; then
+  SHM_DIR="${TALOS_SHM_DIR}"
+else
+  SHM_DIR="/home/nesc/track_ws/.talos_shm_$$"
+  AUTO_SHM=1
+fi
+LOG_FILE="${DAEDALUS_LOG_FILE:-${SIM_DIR}/daedalus_${SCENARIO}_$$.log}"
 mkdir -p "${SHM_DIR}"
 rm -f "${SHM_DIR}"/talos_ipc_*
 
@@ -29,7 +36,7 @@ if [ ! -x "${DAEDALUS_BIN}" ]; then
   echo "[run_eval] ERROR: simulator binary not found: ${DAEDALUS_BIN} (run: cargo build --release)" >&2
   exit 1
 fi
-"${DAEDALUS_BIN}" > "${SIM_DIR}/daedalus_${SCENARIO}.log" 2>&1 &
+"${DAEDALUS_BIN}" > "${LOG_FILE}" 2>&1 &
 SIM_PID=$!
 
 cleanup() {
@@ -42,6 +49,9 @@ cleanup() {
     kill -KILL "${SIM_PID}" 2>/dev/null || true
   fi
   rm -f "${SHM_DIR}"/talos_ipc_*
+  if [ "${AUTO_SHM}" -eq 1 ]; then
+    rmdir "${SHM_DIR}" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 
@@ -52,7 +62,7 @@ for _ in $(seq 1 300); do
   fi
   if ! kill -0 "${SIM_PID}" 2>/dev/null; then
     echo "[run_eval] Daedalus exited prematurely! Log tail:" >&2
-    tail -n 40 "${SIM_DIR}/daedalus_${SCENARIO}.log" >&2
+    tail -n 40 "${LOG_FILE}" >&2
     exit 1
   fi
   sleep 0.1

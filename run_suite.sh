@@ -10,18 +10,48 @@ CASES="${6:-C0 C1 C2 C3 C4 C5}"
 
 SIM_DIR="/home/nesc/track_ws/daedalus_sim"
 RUN_EVAL="${SIM_DIR}/run_eval.sh"
+JOBS="${DAEDALUS_JOBS:-1}"
+SUITE_TMP=""
+SUITE_PIDS=()
+SUITE_LOGS=()
+if [ "${JOBS}" -gt 1 ]; then
+  SUITE_TMP="$(mktemp -d)"
+  trap 'rm -rf "${SUITE_TMP}"' EXIT
+fi
+
+wait_for_slot() {
+  while [ "$(jobs -rp | wc -l)" -ge "${JOBS}" ]; do
+    sleep 0.2
+  done
+}
 
 run_case() {
   local case_id="$1"
   local scenario="$2"
   shift 2
-  echo ""
-  echo "==================== [${case_id}] profile=${NOISE_PROFILE} seed=${NOISE_SEED} bin=$(basename "$(dirname "$(dirname "${EVAL_BIN}")")")/$(basename "${EVAL_BIN}") ===================="
-  env DAEDALUS_EVAL_BIN="${EVAL_BIN}" \
-      DAEDALUS_NOISE_PROFILE="${NOISE_PROFILE}" \
-      DAEDALUS_NOISE_SEED="${NOISE_SEED}" \
-      "$@" \
-      "${RUN_EVAL}" "${scenario}" "${DURATION}" "${WARMUP}"
+  if [ "${JOBS}" -le 1 ]; then
+    echo ""
+    echo "==================== [${case_id}] profile=${NOISE_PROFILE} seed=${NOISE_SEED} bin=$(basename "$(dirname "$(dirname "${EVAL_BIN}")")")/$(basename "${EVAL_BIN}") ===================="
+    env DAEDALUS_EVAL_BIN="${EVAL_BIN}" \
+        DAEDALUS_NOISE_PROFILE="${NOISE_PROFILE}" \
+        DAEDALUS_NOISE_SEED="${NOISE_SEED}" \
+        "$@" \
+        "${RUN_EVAL}" "${scenario}" "${DURATION}" "${WARMUP}"
+  else
+    wait_for_slot
+    local out_log="${SUITE_TMP}/${#SUITE_LOGS[@]}_${case_id}.out"
+    SUITE_LOGS+=("${out_log}")
+    (
+      echo ""
+      echo "==================== [${case_id}] profile=${NOISE_PROFILE} seed=${NOISE_SEED} bin=$(basename "$(dirname "$(dirname "${EVAL_BIN}")")")/$(basename "${EVAL_BIN}") ===================="
+      env DAEDALUS_EVAL_BIN="${EVAL_BIN}" \
+          DAEDALUS_NOISE_PROFILE="${NOISE_PROFILE}" \
+          DAEDALUS_NOISE_SEED="${NOISE_SEED}" \
+          "$@" \
+          "${RUN_EVAL}" "${scenario}" "${DURATION}" "${WARMUP}"
+    ) > "${out_log}" 2>&1 &
+    SUITE_PIDS+=("$!")
+  fi
 }
 
 for c in ${CASES}; do
@@ -138,3 +168,14 @@ for c in ${CASES}; do
       ;;
   esac
 done
+
+if [ "${JOBS}" -gt 1 ]; then
+  STATUS=0
+  for i in "${!SUITE_PIDS[@]}"; do
+    if ! wait "${SUITE_PIDS[$i]}"; then
+      STATUS=1
+    fi
+    cat "${SUITE_LOGS[$i]}"
+  done
+  exit "${STATUS}"
+fi
