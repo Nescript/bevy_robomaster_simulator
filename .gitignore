@@ -1,4 +1,6 @@
-/target
+/target/
+/crates/*/target/
+/third_party/*/target/
 *.stp
 .DS_Store
 assets_old

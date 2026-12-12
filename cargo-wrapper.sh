@@ -1,23 +1,24 @@
 #!/usr/bin/env zsh
 
-RED=$(print -P "%F{red}")
-GREEN=$(print -P "%F{green}")
-YELLOW=$(print -P "%F{yellow}")
-BLUE=$(print -P "%F{blue}")
-RESET=$(print -P "%f")
+# Maintenance commands do not need local build setup or a release profile.
+# Inspect a function-local copy so Cargo receives the original argument list.
+maintenance_command() {
+    while (( $# )); do
+        case "$1" in
+            +*|-v|-vv|-q|--verbose|--quiet|--offline|--locked|--frozen|--color=*|--config=*) shift ;;
+            --color|--config) (( $# >= 2 )) || return 1; shift 2 ;;
+            fmt|metadata|tree|locate-project|version|help|--list|--version|-V|--help|-h) return 0 ;;
+            *) return 1 ;;
+        esac
+    done
+    return 0
+}
 
-if [[ "$LC_CTYPE" == *UTF-8* ]]; then
-    EMOJI_INFO="ℹ️"
-    EMOJI_WARN="⚠️"
-    EMOJI_OK="✅ "
-else
-    EMOJI_INFO="[i]"
-    EMOJI_WARN="[!]"
-    EMOJI_OK="[ok]"
+if maintenance_command "$@"; then
+    exec cargo "$@"
 fi
 
 if [[ -f "./env.sh" ]]; then
-    echo "${BLUE}${EMOJI_INFO} Sourcing env.sh...${RESET}" >&2
     source ./env.sh || exit $?
 fi
 
@@ -31,7 +32,6 @@ while (( $# )) && [[ $1 != -- ]]; do
     shift
     case "$arg" in
         "--no-r2r"|"--no-ros2")
-            echo "${YELLOW}${EMOJI_WARN} Replacing $arg with '--no-default-features --features no-r2r'${RESET}" >&2
             NEW_ARGS+=(--no-default-features --features no-r2r)
             RUN_BUILD=0
             ;;
@@ -54,10 +54,9 @@ NEW_ARGS+=("$@")
 if [[ $RUN_BUILD -eq 1 && -f ./build.sh ]]; then
     zsh ./build.sh >&2 || {
         code=$?
-        echo "${RED}${EMOJI_WARN} build.sh failed (exit $code)${RESET}" >&2
+        print -u2 -- "build.sh failed (exit $code)"
         exit "$code"
     }
-    echo "${GREEN}${EMOJI_OK} build.sh finished successfully${RESET}" >&2
 fi
 
 exec cargo "${NEW_ARGS[@]}"

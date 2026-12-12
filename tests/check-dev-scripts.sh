@@ -24,6 +24,18 @@ check_args() {
 }
 
 wrapper="$root/cargo-wrapper.sh"
+echo 'exit 53' > env.sh
+"$wrapper" fmt --check
+check_args fmt --check
+"$wrapper" --offline --color never metadata --format-version 1
+check_args --offline --color never metadata --format-version 1
+"$wrapper" --version
+check_args --version
+"$wrapper" +stable --config 'key="a b"' tree
+check_args +stable --config 'key="a b"' tree
+test ! -e calls
+rm env.sh
+
 "$wrapper" run -- 'two words' --no-ros2 --profile=test
 check_args run --release -- 'two words' --no-ros2 --profile=test
 test "$(cat calls)" = build
