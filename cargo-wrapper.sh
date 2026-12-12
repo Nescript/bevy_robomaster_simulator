@@ -1,6 +1,5 @@
 #!/usr/bin/env zsh
 
-autoload -U colors && colors
 RED=$(print -P "%F{red}")
 GREEN=$(print -P "%F{green}")
 YELLOW=$(print -P "%F{yellow}")
@@ -18,22 +17,25 @@ else
 fi
 
 if [[ -f "./env.sh" ]]; then
-    echo "${BLUE}${EMOJI_INFO} Sourcing env.sh...${RESET}"
-    source ./env.sh
+    echo "${BLUE}${EMOJI_INFO} Sourcing env.sh...${RESET}" >&2
+    source ./env.sh || exit $?
 fi
 
 NEW_ARGS=()
 RUN_BUILD=1
 PROFILE_SPECIFIED=0
 
-for arg in "$@"; do
+# Leave the separator and child arguments untouched.
+while (( $# )) && [[ $1 != -- ]]; do
+    arg=$1
+    shift
     case "$arg" in
         "--no-r2r"|"--no-ros2")
-            echo "${YELLOW}${EMOJI_WARN} Replacing $arg with '--no-default-features --features no-r2r'${RESET}"
+            echo "${YELLOW}${EMOJI_WARN} Replacing $arg with '--no-default-features --features no-r2r'${RESET}" >&2
             NEW_ARGS+=(--no-default-features --features no-r2r)
             RUN_BUILD=0
             ;;
-        "--release"|--profile=*)
+        --release|-r|--profile|--profile=*)
             PROFILE_SPECIFIED=1
             NEW_ARGS+=("$arg")
             ;;
@@ -47,30 +49,15 @@ if [[ $PROFILE_SPECIFIED -eq 0 ]]; then
     NEW_ARGS+=(--release)
 fi
 
-if [[ $RUN_BUILD -eq 1 && -f "./build.sh" ]]; then
-    echo "${YELLOW}${EMOJI_WARN} Detected r2r/ros2 param and build.sh exists, running build.sh...${RESET}"
-    OUTPUT=$(zsh ./build.sh 2>&1)
-        STATUS=$?
-    if (( STATUS != 0 )); then
-        echo "${RED}${EMOJI_WARN} build.sh failed, output:${RESET}"
-        echo "$OUTPUT"
-        exit 1
-    else
-        echo "${GREEN}${EMOJI_OK} build.sh finished successfully${RESET}"
-    fi
-    if zsh ./build.sh &>/dev/null; then
-        echo "${GREEN}${EMOJI_OK} build.sh finished successfully${RESET}"
-    else
-        echo "${RED}${EMOJI_WARN} build.sh failed${RESET}"
-        exit 1
-    fi
+NEW_ARGS+=("$@")
+
+if [[ $RUN_BUILD -eq 1 && -f ./build.sh ]]; then
+    zsh ./build.sh >&2 || {
+        code=$?
+        echo "${RED}${EMOJI_WARN} build.sh failed (exit $code)${RESET}" >&2
+        exit "$code"
+    }
+    echo "${GREEN}${EMOJI_OK} build.sh finished successfully${RESET}" >&2
 fi
 
-# 安全打印 cargo 命令
-echo -n "${BLUE}${EMOJI_INFO} Running: cargo "
-for arg in "${NEW_ARGS[@]}"; do
-    echo -n "$arg "
-done
-echo "${RESET}"
-
-cargo "${NEW_ARGS[@]}"
+exec cargo "${NEW_ARGS[@]}"

@@ -2,10 +2,8 @@
 set -e
 
 echo "Running cargo fmt --check..."
-cargo fmt -- --check
-if [ $? -ne 0 ]; then
-    echo ""
-    echo "❌ Rust code is not formatted. Please run 'cargo fmt'."
+if ! cargo fmt -- --check; then
+    echo "❌ Rust code is not formatted. Please run 'cargo fmt'." >&2
     exit 1
 fi
 
