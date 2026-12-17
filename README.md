@@ -68,6 +68,15 @@
 
 ---
 
+### 🚀 近期迭代亮点（防做假账验证与自瞄闭环）
+
+* 🛡️ **防做假账高保真物理判定**：默认开启严格正面装甲板击中判定（一撞即消费、过滤底盘圆柱遮挡、2D Gram 正面投影校验、相对法向速度 $\ge 8.0\text{ m/s}$ 与入射角 $\le 60^\circ$ 门限）及 17mm 弹丸二次空气动力学阻力。
+* 🔒 **确定性锁步（Lockstep）与延迟/噪声注入**：支持 `DAEDALUS_LOCKSTEP=1` 逐帧同步握手、`DAEDALUS_FIXED_DT_MS` 固定步长、推理/指令/击发多级延迟队列、PID+前馈速率/加速度饱和闭环，以及 `off` / `realistic` / `harsh` 确定性机械/IMU/弹道/成像退化噪声。
+* 🧪 **标准自瞄回归套件与轨迹驱动**：提供 `run_eval.sh`、`run_suite.sh`（支持 `TALOS_SHM_DIR` 隔离与 `DAEDALUS_JOBS` 并行），内置 `baseline_static`、`sudden_stop`、`variable_spin` 与 `csv_traj` 实车重构轨迹驱动。
+* 📖 **详细变更与使用文档**：参见 [docs/AUTO_AIM_ITERATION_GUIDE.md](docs/AUTO_AIM_ITERATION_GUIDE.md)。
+
+---
+
 ### 🔄 近期计划
 
 * **ROS2 自定义相机外参支持**
