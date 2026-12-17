@@ -1,0 +1,50 @@
+=== L0 [base] AGGREGATE ===
+=== L0 REAL-BAG FUTURE-FRAME SELF-SUPERVISED EVAL ===
+config=/home/nesc/track_ws/daedalus_sim/real2sim/phase1/extract_cfg.yaml infer_delay_ms=18 warmup_s=1.5 future_tolerance_ms=25 sphere_margin_mm=17 shot_cooldown_ms=40 bullet_speed_mps=23 enemy_color_filter=false
+[2026-11-28 21:47:57.655] [debug] [Target] diverged r=0.140, l=0.000, vx=-4.85, vy=4.32
+[2026-11-28 21:47:57.655] [debug] [Tracker] Target diverged!
+trace=/home/nesc/track_ws/daedalus_sim/real2sim/traces/3m_blue.csv frames=3570 eval_frames=3462 detected=3462 tracked=3462 converged=3462 control=3462 fire_requests=1336 resets=1
+trace=/home/nesc/track_ws/daedalus_sim/real2sim/traces/3m_red.csv frames=2919 eval_frames=2820 detected=2820 tracked=2820 converged=2820 control=2820 fire_requests=977 resets=0
+trace=/home/nesc/track_ws/daedalus_sim/real2sim/traces/5m_blue.csv frames=3231 eval_frames=3119 detected=3119 tracked=3119 converged=3119 control=3119 fire_requests=745 resets=0
+=== AGGREGATE ===
+SUMMARY eval_frames=9401 detect_rate_pct=100.0000 track_rate_pct=100.0000 converged_rate_pct=100.0000 control_rate_pct=100.0000 resets=1 yaw_acc_rms=3.2334
+PREDICT horizon_s=0.0500 samples=37580 hit_pct=33.1426 hit_17mm_pct=49.3560 px_mean=55.3429 px_rms=75.3007 px_p50=34.7408 px_p95=161.0339
+PREDICT horizon_s=0.1000 samples=37536 hit_pct=28.6765 hit_17mm_pct=46.7604 px_mean=57.0912 px_rms=75.9173 px_p50=38.6107 px_p95=160.0136
+PREDICT horizon_s=0.1400 samples=37500 hit_pct=27.3840 hit_17mm_pct=42.8960 px_mean=58.8568 px_rms=76.9632 px_p50=44.1362 px_p95=159.9202
+PREDICT horizon_s=0.2000 samples=37448 hit_pct=24.9733 hit_17mm_pct=39.0088 px_mean=61.2306 px_rms=78.8275 px_p50=50.0295 px_p95=161.8241
+VIRTUAL_SHOTS fired=1338 scored=1327 unmatched=11 hits=753 hits_17mm=874 hit_pct=56.7445 hit_17mm_pct=65.8628 hit_all_fired_pct=65.3214 px_mean=35.5938 px_rms=46.1504 px_p95=86.2323 lateral_mean_m=0.0754 lateral_rms_m=0.0988 lateral_p95_m=0.1949
+--- /home/nesc/track_ws/daedalus_sim/real2sim/traces/3m_blue.csv ---
+=== L0 REAL-BAG FUTURE-FRAME SELF-SUPERVISED EVAL ===
+config=/home/nesc/track_ws/daedalus_sim/real2sim/phase1/extract_cfg.yaml infer_delay_ms=18 warmup_s=1.5 future_tolerance_ms=25 sphere_margin_mm=17 shot_cooldown_ms=40 bullet_speed_mps=23 enemy_color_filter=false
+[2026-11-28 21:48:00.502] [debug] [Target] diverged r=0.140, l=0.000, vx=-4.85, vy=4.32
+[2026-11-28 21:48:00.502] [debug] [Tracker] Target diverged!
+trace=/home/nesc/track_ws/daedalus_sim/real2sim/traces/3m_blue.csv frames=3570 eval_frames=3462 detected=3462 tracked=3462 converged=3462 control=3462 fire_requests=1336 resets=1
+=== AGGREGATE ===
+SUMMARY eval_frames=3462 detect_rate_pct=100.0000 track_rate_pct=100.0000 converged_rate_pct=100.0000 control_rate_pct=100.0000 resets=1 yaw_acc_rms=4.4742
+PREDICT horizon_s=0.0500 samples=13840 hit_pct=35.2023 hit_17mm_pct=50.1156 px_mean=58.3845 px_rms=78.7777 px_p50=37.6568 px_p95=171.3579
+PREDICT horizon_s=0.1000 samples=13828 hit_pct=30.7492 hit_17mm_pct=48.5754 px_mean=59.7389 px_rms=79.7865 px_p50=39.3040 px_p95=175.7242
+PREDICT horizon_s=0.1400 samples=13816 hit_pct=30.2620 hit_17mm_pct=46.2073 px_mean=60.9751 px_rms=81.1035 px_p50=43.5176 px_p95=174.1235
+PREDICT horizon_s=0.2000 samples=13800 hit_pct=28.6884 hit_17mm_pct=41.7826 px_mean=64.6777 px_rms=84.5910 px_p50=52.4738 px_p95=173.8290
+VIRTUAL_SHOTS fired=471 scored=469 unmatched=2 hits=320 hits_17mm=368 hit_pct=68.2303 hit_17mm_pct=78.4648 hit_all_fired_pct=78.1316 px_mean=32.8546 px_rms=42.8979 px_p95=80.0788 lateral_mean_m=0.0598 lateral_rms_m=0.0783 lateral_p95_m=0.1479
+--- /home/nesc/track_ws/daedalus_sim/real2sim/traces/3m_red.csv ---
+=== L0 REAL-BAG FUTURE-FRAME SELF-SUPERVISED EVAL ===
+config=/home/nesc/track_ws/daedalus_sim/real2sim/phase1/extract_cfg.yaml infer_delay_ms=18 warmup_s=1.5 future_tolerance_ms=25 sphere_margin_mm=17 shot_cooldown_ms=40 bullet_speed_mps=23 enemy_color_filter=false
+trace=/home/nesc/track_ws/daedalus_sim/real2sim/traces/3m_red.csv frames=2919 eval_frames=2820 detected=2820 tracked=2820 converged=2820 control=2820 fire_requests=977 resets=0
+=== AGGREGATE ===
+SUMMARY eval_frames=2820 detect_rate_pct=100.0000 track_rate_pct=100.0000 converged_rate_pct=100.0000 control_rate_pct=100.0000 resets=0 yaw_acc_rms=3.0021
+PREDICT horizon_s=0.0500 samples=11272 hit_pct=31.9730 hit_17mm_pct=48.3588 px_mean=61.5901 px_rms=83.3711 px_p50=37.2850 px_p95=169.2814
+PREDICT horizon_s=0.1000 samples=11256 hit_pct=26.3770 hit_17mm_pct=44.3053 px_mean=64.1717 px_rms=83.6875 px_p50=44.4109 px_p95=168.3684
+PREDICT horizon_s=0.1400 samples=11244 hit_pct=24.0928 hit_17mm_pct=38.5628 px_mean=66.7104 px_rms=84.5211 px_p50=53.7850 px_p95=166.6770
+PREDICT horizon_s=0.2000 samples=11228 hit_pct=20.6003 hit_17mm_pct=33.8529 px_mean=69.0227 px_rms=85.7995 px_p50=59.3398 px_p95=170.8047
+VIRTUAL_SHOTS fired=472 scored=468 unmatched=4 hits=228 hits_17mm=267 hit_pct=48.7179 hit_17mm_pct=57.0513 hit_all_fired_pct=56.5678 px_mean=40.8042 px_rms=52.4832 px_p95=92.7233 lateral_mean_m=0.0849 lateral_rms_m=0.1101 lateral_p95_m=0.2005
+--- /home/nesc/track_ws/daedalus_sim/real2sim/traces/5m_blue.csv ---
+=== L0 REAL-BAG FUTURE-FRAME SELF-SUPERVISED EVAL ===
+config=/home/nesc/track_ws/daedalus_sim/real2sim/phase1/extract_cfg.yaml infer_delay_ms=18 warmup_s=1.5 future_tolerance_ms=25 sphere_margin_mm=17 shot_cooldown_ms=40 bullet_speed_mps=23 enemy_color_filter=false
+trace=/home/nesc/track_ws/daedalus_sim/real2sim/traces/5m_blue.csv frames=3231 eval_frames=3119 detected=3119 tracked=3119 converged=3119 control=3119 fire_requests=745 resets=0
+=== AGGREGATE ===
+SUMMARY eval_frames=3119 detect_rate_pct=100.0000 track_rate_pct=100.0000 converged_rate_pct=100.0000 control_rate_pct=100.0000 resets=0 yaw_acc_rms=1.0696
+PREDICT horizon_s=0.0500 samples=12468 hit_pct=31.9137 hit_17mm_pct=49.4145 px_mean=46.3187 px_rms=62.5922 px_p50=28.9631 px_p95=129.9367
+PREDICT horizon_s=0.1000 samples=12452 hit_pct=28.4533 hit_17mm_pct=46.9643 px_mean=47.7504 px_rms=63.0346 px_p50=31.8315 px_p95=128.7882
+PREDICT horizon_s=0.1400 samples=12440 hit_pct=27.1624 hit_17mm_pct=43.1350 px_mean=49.4056 px_rms=63.9793 px_p50=36.8959 px_p95=129.4599
+PREDICT horizon_s=0.2000 samples=12420 hit_pct=24.7987 hit_17mm_pct=40.5878 px_mean=50.3562 px_rms=64.2621 px_p50=39.4674 px_p95=129.5545
+VIRTUAL_SHOTS fired=395 scored=390 unmatched=5 hits=205 hits_17mm=239 hit_pct=52.5641 hit_17mm_pct=61.2821 hit_all_fired_pct=60.5063 px_mean=32.6354 px_rms=41.5765 px_p95=75.3841 lateral_mean_m=0.0828 lateral_rms_m=0.1063 lateral_p95_m=0.1986

@@ -1,0 +1,17 @@
+[2026-11-28 21:36:14.535] [warning] [JLU0526] OpenVINO configured_device=CPU active_device=CPU input=640 model=/home/nesc/track_ws/src/dx_track/sp_vision_25/assets/0526.onnx performance_mode=LATENCY num_requests=1 keypoint_layout=top_left_counter_clockwise
+[bag_extract] 250/3570 frames, detected=250, elapsed=19.3136s
+[bag_extract] 500/3570 frames, detected=500, elapsed=39.7817s
+[bag_extract] 750/3570 frames, detected=750, elapsed=59.9828s
+[bag_extract] 1000/3570 frames, detected=1000, elapsed=78.6956s
+[bag_extract] 1250/3570 frames, detected=1250, elapsed=97.6181s
+[bag_extract] 1500/3570 frames, detected=1500, elapsed=116.911s
+[bag_extract] 1750/3570 frames, detected=1750, elapsed=136.085s
+[bag_extract] 2000/3570 frames, detected=2000, elapsed=157.408s
+[bag_extract] 2250/3570 frames, detected=2250, elapsed=179.909s
+[bag_extract] 2500/3570 frames, detected=2500, elapsed=202.113s
+[bag_extract] 2750/3570 frames, detected=2750, elapsed=224.99s
+[bag_extract] 3000/3570 frames, detected=3000, elapsed=243.822s
+[bag_extract] 3250/3570 frames, detected=3250, elapsed=257.432s
+[bag_extract] 3500/3570 frames, detected=3500, elapsed=262.613s
+[bag_extract] 3570/3570 frames, detected=3570, elapsed=264.005s
+EXTRACT_SUMMARY bag=bags/3m_blue.bag messages=77349 images_expected=3570 frames_written=3570 decode_failures=0 detected_frames=3570 detection_rate_pct=100.000000 armors=5394 red=0 blue=5394 tf_frames=3569 tf_rate_pct=99.971989 gamma=0.500000 dynamic_tf_msgs=61520 static_tf_msgs=8681 gimbal_samples=61345 output=traces/3m_blue.csv gimbal_output=traces/3m_blue_gimbal.csv

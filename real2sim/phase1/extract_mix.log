@@ -1,0 +1,7 @@
+[2026-11-28 21:25:06.316] [warning] [JLU0526] OpenVINO configured_device=CPU active_device=CPU input=640 model=/home/nesc/track_ws/src/dx_track/sp_vision_25/assets/0526.onnx performance_mode=LATENCY num_requests=1 keypoint_layout=top_left_counter_clockwise
+[bag_extract] 250/1159 frames, detected=250, elapsed=21.3031s
+[bag_extract] 500/1159 frames, detected=500, elapsed=45.9182s
+[bag_extract] 750/1159 frames, detected=750, elapsed=70.6877s
+[bag_extract] 1000/1159 frames, detected=1000, elapsed=95.2873s
+[bag_extract] 1159/1159 frames, detected=1159, elapsed=110.808s
+EXTRACT_SUMMARY bag=bags/mix.bag messages=2318 images_expected=1159 frames_written=1159 decode_failures=0 detected_frames=1159 detection_rate_pct=100.000000 armors=2473 red=2473 blue=0 tf_frames=0 tf_rate_pct=0.000000 gamma=0.500000 dynamic_tf_msgs=0 static_tf_msgs=0 gimbal_samples=0 output=traces/mix.csv gimbal_output=traces/mix_gimbal.csv
