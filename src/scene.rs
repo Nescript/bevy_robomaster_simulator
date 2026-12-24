@@ -195,6 +195,71 @@ async fn load_map(w: &AsyncWorld, assets: SceneAssets) -> SceneResult<LoadedMap>
                 MeshMaterial3d(material),
                 Transform::from_xyz(0.0, -0.1, 0.0),
             ));
+
+            if std::env::var("DAEDALUS_OCCL_WALLS")
+                .ok()
+                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            {
+                let env_f32 = |k: &str, d: f32| {
+                    std::env::var(k)
+                        .ok()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .unwrap_or(d)
+                };
+                let target_dist = env_f32("DAEDALUS_TARGET_DIST", 5.0);
+                let range = env_f32("DAEDALUS_STOP_RANGE", 2.5);
+                let wall_w = env_f32("DAEDALUS_OCCL_WALL_WIDTH", 0.80);
+                let wall_h = env_f32("DAEDALUS_OCCL_WALL_HEIGHT", 0.80);
+                let wall_d = 0.10_f32;
+                let wall_gap = env_f32("DAEDALUS_OCCL_WALL_GAP", 0.40);
+                let wall_z = -target_dist + wall_gap;
+                let wall_x_abs = (range - wall_w * 0.5).max(0.0);
+
+                let wall_mesh = world
+                    .resource_mut::<Assets<Mesh>>()
+                    .add(Cuboid::new(wall_w, wall_h, wall_d));
+                let wall_mat = world
+                    .resource_mut::<Assets<StandardMaterial>>()
+                    .add(StandardMaterial {
+                        base_color: Color::srgb(0.92, 0.36, 0.10),
+                        perceptual_roughness: 0.75,
+                        reflectance: 0.2,
+                        ..default()
+                    });
+                for side in [-1.0_f32, 1.0_f32] {
+                    world.spawn((
+                        RigidBody::Static,
+                        Collider::cuboid(wall_w, wall_h, wall_d),
+                        Friction::new(0.5),
+                        GameLayer::environment_collision_layers(),
+                        Mesh3d(wall_mesh.clone()),
+                        MeshMaterial3d(wall_mat.clone()),
+                        Transform::from_xyz(side * wall_x_abs, wall_h * 0.5, wall_z),
+                    ));
+                }
+                // Visual ground reference lines for A (z=0) and B (z=-target_dist)
+                let line_mesh = world
+                    .resource_mut::<Assets<Mesh>>()
+                    .add(Cuboid::new(range * 2.0, 0.008, 0.04));
+                let line_mat = world
+                    .resource_mut::<Assets<StandardMaterial>>()
+                    .add(StandardMaterial {
+                        base_color: Color::srgb(0.95, 0.95, 0.20),
+                        unlit: true,
+                        ..default()
+                    });
+                for lz in [0.0_f32, -target_dist] {
+                    world.spawn((
+                        Mesh3d(line_mesh.clone()),
+                        MeshMaterial3d(line_mat.clone()),
+                        Transform::from_xyz(0.0, 0.004, lz),
+                    ));
+                }
+                info!(
+                    "Spawned 2 physical occlusion walls: size={:.2}x{:.2}x{:.2}m gap={:.2}m from B(z={:.2}) x=±{:.2}m (outer edges ±{:.2}m)",
+                    wall_w, wall_h, wall_d, wall_gap, -target_dist, wall_x_abs, range
+                );
+            }
         })
         .await;
         return Ok(LoadedMap {

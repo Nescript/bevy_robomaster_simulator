@@ -77,7 +77,10 @@ pub fn setup(
         main_camera.insert(PrimaryEguiContext);
     }
     #[cfg(any(feature = "ros2", feature = "talos"))]
-    main_camera.insert(crate::capture::CaptureSource);
+    commands.spawn((
+        Transform::from_xyz(0.0, 10.0, 15.0).looking_at(Vec3::new(0.0, 0.0, 0.0), Vec3::Y),
+        crate::capture::CaptureSource,
+    ));
 }
 
 /// Tags the two outposts inside `OUTPOST.glb`.

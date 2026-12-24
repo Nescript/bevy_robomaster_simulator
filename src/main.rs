@@ -89,8 +89,16 @@ fn render_plugin_for_platform() -> RenderPlugin {
     RenderPlugin::default()
 }
 
-fn fixed_time_from_config(config: &SimulationConfig) -> Time<Fixed> {
-    Time::<Fixed>::from_hz(config.physics.fixed_hz.max(1.0))
+fn resolve_physics_fixed_hz(config: &SimulationConfig, fixed_dt_ms: Option<f64>) -> f64 {
+    if let Some(hz) = std::env::var("DAEDALUS_PHYSICS_FIXED_HZ")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|&v| v.is_finite() && v >= 1.0)
+    {
+        return hz.clamp(1.0, 1000.0);
+    }
+    let min_hz = fixed_dt_ms.map_or(1.0, |ms| 1000.0 / ms.clamp(1.0, 100.0));
+    config.physics.fixed_hz.max(min_hz).max(1.0)
 }
 
 #[cfg(feature = "talos")]
@@ -158,6 +166,13 @@ fn main() {
         })
         .max(0.01);
 
+    let fixed_dt_ms = std::env::var("DAEDALUS_FIXED_DT_MS")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|&v| v.is_finite() && v > 0.0)
+        .map(|ms| ms.clamp(1.0, 100.0));
+    let physics_hz = resolve_physics_fixed_hz(&config, fixed_dt_ms);
+
     app.add_plugins(RoboMasterPlugins)
         .add_plugins(MetalFxPlugin)
         .add_plugins(crate::scene::ScenePlugin)
@@ -172,26 +187,22 @@ fn main() {
         .register_type::<ProjectileStatistics>()
         .insert_resource(Gravity(Vec3::NEG_Y * 9.81))
         .insert_resource(SubstepCount(config.physics.substep_count))
-        .insert_resource(fixed_time_from_config(&config))
+        .insert_resource(Time::<Fixed>::from_hz(physics_hz))
         .insert_resource(SubscribeAutoAim(AtomicBool::new(false)))
         .insert_resource(ProjectileCooldown(Timer::from_seconds(
             scenario_cooldown,
             TimerMode::Once,
         )));
 
-    if let Some(fixed_dt_ms) = std::env::var("DAEDALUS_FIXED_DT_MS")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-        .filter(|&v| v.is_finite() && v > 0.0)
-    {
-        let clamped_ms = fixed_dt_ms.clamp(1.0, 100.0);
+    if let Some(clamped_ms) = fixed_dt_ms {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_secs_f64(clamped_ms * 1e-3),
         ));
         info!(
-            "Using deterministic ManualDuration frame step: {:.3} ms ({:.1} Hz)",
+            "Using deterministic ManualDuration frame step: {:.3} ms ({:.1} Hz), physics fixed_hz={:.1}",
             clamped_ms,
-            1000.0 / clamped_ms
+            1000.0 / clamped_ms,
+            physics_hz
         );
     }
 
@@ -236,8 +247,7 @@ fn main() {
                 // Camera phase
                 (
                     freecam_controls.run_if(|mode: Res<CameraMode>| mode.0 == FollowingType::Free),
-                    systems::update_camera_follow
-                        .run_if(|mode: Res<CameraMode>| mode.0 != FollowingType::Free),
+                    systems::update_camera_follow,
                 )
                     .in_set(GameplaySystems::Camera)
                     .before(RenderSystems::Render),

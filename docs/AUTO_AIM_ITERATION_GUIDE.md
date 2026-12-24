@@ -206,12 +206,28 @@ cd /home/nesc/track_ws/daedalus_sim
 
 ---
 
-### 6. 核心环境变量速查表
+### 6. 200 Hz 实机帧率对齐配置
+
+当实机相机检测全链路运行在 160–200 Hz（`DAEDALUS_FIXED_DT_MS=5.0` 或 `6.25`）时，需同步保证两点：
+
+1. **仿真器物理步长不欠采样**：[src/main.rs](../src/main.rs) 在启用 `DAEDALUS_FIXED_DT_MS` 时会自动保证 `physics.fixed_hz >= 1000.0 / DAEDALUS_FIXED_DT_MS`（也可通过 `DAEDALUS_PHYSICS_FIXED_HZ` 显式指定），避免 120 Hz 默认物理步长在 200 Hz 渲染帧之间产生隔帧冻结；[run_eval.sh](../run_eval.sh) 会将 `DAEDALUS_FIXED_DT_MS` 透传至容器用于缩放锁步墙钟超时上限。
+2. **评测端总触发延迟精确对齐**：在 60 Hz（`16.67 ms` 网格）下，`high_speed_delay_time=0.010` + `shoot_offset=2` 配合 `18 ms` 推理延迟恰好向上取整到 `50 ms` 实际发弹时刻；切换到 200 Hz（`5 ms` 网格）后，使用 [eval_client/configs/daedalus_200hz.yaml](../eval_client/configs/daedalus_200hz.yaml)（将 `high_speed_delay_time` / `low_speed_delay_time` 调至 `0.005`，对齐 `18 + 25 = 43 ms` 的 `realistic` 端到端击发延迟）：
+```bash
+cd /home/nesc/track_ws/daedalus_sim
+DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=5.0 DAEDALUS_INFER_DELAY_MS=18.0 \
+DAEDALUS_NOISE_PROFILE=realistic DAEDALUS_NOISE_SEED=42 \
+./run_eval.sh variable_spin 12 2 "--config /home/nesc/track_ws/daedalus_sim/eval_client/configs/daedalus_200hz.yaml"
+```
+
+---
+
+### 7. 核心环境变量速查表
 
 | 变量名 | 默认值（`run_eval.sh` / 场景） | 说明 |
 |---|---|---|
 | `DAEDALUS_LOCKSTEP` | `0`（套件推荐 `1`） | 开启 `Time<Virtual>` 确定性锁步握手 |
-| `DAEDALUS_FIXED_DT_MS` | 不设（60Hz 填 `16.667`） | 固定仿真物理/帧步长（ms） |
+| `DAEDALUS_FIXED_DT_MS` | 不设（60Hz 填 `16.667`，200Hz 填 `5.0`） | 固定仿真物理/帧步长（ms） |
+| `DAEDALUS_PHYSICS_FIXED_HZ` | `max(config.physics.fixed_hz, 1000/dt)` | 显式覆盖物理引擎 `Time<Fixed>` 频率（Hz） |
 | `DAEDALUS_INFER_DELAY_MS` | `18.0` | 锁步下注入的视觉推理延迟（ms） |
 | `DAEDALUS_STRICT_ARMOR_HIT` | `1` | 严格正面装甲板击中判定开关（防做假账） |
 | `DAEDALUS_ARMOR_MIN_NORMAL_SPEED` | `8.0` | 有效命中最小法向相对速度（m/s） |

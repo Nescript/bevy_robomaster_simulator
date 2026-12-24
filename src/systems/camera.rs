@@ -20,27 +20,63 @@ pub fn following_controls(mut mode: ResMut<CameraMode>, controller: Res<Controll
 }
 
 pub fn update_camera_follow(
-    camera_query: Single<(&mut Transform, &MainCamera), Without<Controlled>>,
+    camera_query: Single<
+        (&mut Transform, &mut Camera, &MainCamera),
+        (Without<Controlled>, Without<crate::capture::CaptureSource>),
+    >,
+    #[cfg(any(feature = "ros2", feature = "talos"))] mut capture_source_query: Query<
+        &mut Transform,
+        (
+            With<crate::capture::CaptureSource>,
+            Without<MainCamera>,
+            Without<Controlled>,
+        ),
+    >,
+    #[cfg(any(feature = "ros2", feature = "talos"))] mut preview_cam_query: Query<
+        &mut Camera,
+        (With<crate::capture::PreviewCamera>, Without<MainCamera>),
+    >,
     infantry: Single<&Transform, (With<Infantry>, With<Controlled>)>,
     gimbal: Single<&Transform, (With<Controlled>, With<InfantryGimbal>)>,
     view_offset: Single<&Transform, (With<Controlled>, With<InfantryViewOffset>)>,
     launch_offset: Single<&Transform, (With<Controlled>, With<InfantryLaunchOffset>)>,
     mode: Res<CameraMode>,
+    config: Res<SimulationConfig>,
 ) {
     let gimbal_transform = gimbal.into_inner();
-    let (mut camera_transform, camera_offset) = camera_query.into_inner();
+    let (mut camera_transform, mut main_cam, camera_offset) = camera_query.into_inner();
+
+    let view_offset_transform = view_offset.into_inner();
+    let gimbal_world_rotation = infantry.rotation * gimbal_transform.rotation;
+    let view_offset_world = gimbal_world_rotation * view_offset_transform.translation;
+    let robot_cam_translation = infantry.translation + view_offset_world;
+    let robot_cam_rotation = (gimbal_world_rotation
+        * launch_offset.rotation
+        * Quat::from_euler(EulerRot::ZYX, 0.0, 0.0, PI / 2.0))
+    .normalize();
+
+    // Always keep off-screen capture camera locked to the robot gimbal regardless of spectator view.
+    #[cfg(any(feature = "ros2", feature = "talos"))]
+    {
+        if let Ok(mut cap_tf) = capture_source_query.single_mut() {
+            cap_tf.translation = robot_cam_translation;
+            cap_tf.rotation = robot_cam_rotation;
+        }
+        let spectating = mode.0 != FollowingType::Robot;
+        main_cam.is_active = config.preview.enabled && spectating;
+        for mut preview_cam in &mut preview_cam_query {
+            preview_cam.is_active = config.preview.enabled && !spectating;
+        }
+    }
+    #[cfg(not(any(feature = "ros2", feature = "talos")))]
+    {
+        let _ = (&mut main_cam, &config);
+    }
 
     match mode.0 {
         FollowingType::Robot => {
-            let view_offset_transform = view_offset.into_inner();
-            let gimbal_world_rotation = infantry.rotation * gimbal_transform.rotation;
-            let view_offset_world = gimbal_world_rotation * view_offset_transform.translation;
-
-            camera_transform.translation = infantry.translation + view_offset_world;
-            camera_transform.rotation = (gimbal_world_rotation
-                * launch_offset.rotation
-                * Quat::from_euler(EulerRot::ZYX, 0.0, 0.0, PI / 2.0))
-            .normalize()
+            camera_transform.translation = robot_cam_translation;
+            camera_transform.rotation = robot_cam_rotation;
         }
         FollowingType::ThirdPerson => {
             let base_transform = infantry.into_inner();

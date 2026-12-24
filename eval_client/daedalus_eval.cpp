@@ -690,6 +690,7 @@ int main(int argc, char ** argv)
   int eval_tracked = 0;
   int eval_control = 0;
   int eval_fire_cmd = 0;
+  int eval_gimbal_blocked = 0;
   double eval_detect_ms_sum = 0.0;
   int gt_sync_mismatches = 0;
   int tracker_reset_count = 0;
@@ -775,8 +776,12 @@ int main(int argc, char ** argv)
   const bool lockstep_wall =
     lockstep_wall_env &&
     (std::strcmp(lockstep_wall_env, "1") == 0 || std::strcmp(lockstep_wall_env, "true") == 0);
+  const char * fixed_dt_env = std::getenv("DAEDALUS_FIXED_DT_MS");
+  const double fixed_dt_ms =
+    (fixed_dt_env && *fixed_dt_env) ? std::clamp(std::atof(fixed_dt_env), 1.0, 50.0) : 16.667;
+  const double rate_scale = std::max(1.0, 16.667 / fixed_dt_ms);
   const double total_wall_limit =
-    lockstep_wall ? ((duration_sec + warmup_sec + drain_sec) * 6.0 + 30.0)
+    lockstep_wall ? ((duration_sec + warmup_sec + drain_sec) * 6.0 * rate_scale + 45.0)
                   : (duration_sec + warmup_sec + drain_sec + 15.0);
   const auto loop_start_wall = std::chrono::steady_clock::now();
 
@@ -971,17 +976,47 @@ int main(int argc, char ** argv)
 
     std::optional<auto_aim::Target> opt_target =
       targets.empty() ? std::nullopt : std::optional<auto_aim::Target>(targets.front());
+    const Eigen::Vector3d gimbal_ypr = tools::eulers(R_g2w, 2, 1, 0);
+    const auto_aim::GimbalFeedback gimbal_fb{gimbal_ypr[0], gimbal_ypr[1], 0.0, 0.0, false};
     const auto plan = lockstep
                         ? planner.plan(
                             opt_target, bullet_speed, t_muzzle2world, Eigen::Vector3d::Zero(),
                             frame_stamp + std::chrono::microseconds(
-                                            static_cast<int64_t>(std::llround(infer_delay_ms * 1e3))))
-                        : planner.plan(opt_target, bullet_speed, t_muzzle2world);
+                                            static_cast<int64_t>(std::llround(infer_delay_ms * 1e3))),
+                            gimbal_fb)
+                        : planner.plan(
+                            opt_target, bullet_speed, t_muzzle2world, Eigen::Vector3d::Zero(),
+                            std::nullopt, gimbal_fb);
 
     const bool in_warmup = (sim_t < warmup_sec);
     if (!in_warmup && !draining && sim_t >= warmup_sec + duration_sec) {
       draining = true;
       eval_end_sim_t = sim_t;
+    }
+
+    static const uint64_t max_eval_shots = []() -> uint64_t {
+      const char * e = std::getenv("DAEDALUS_MAX_EVAL_SHOTS");
+      return (e && *e) ? static_cast<uint64_t>(std::max(0, std::atoi(e))) : 0ULL;
+    }();
+    static bool shot_cap_reached = false;
+    static uint64_t last_seen_launch = 0;
+    static int inflight_fire_tokens = 0;
+    static double last_fire_token_t = -1e9;
+    if (!in_warmup && warmup_captured && max_eval_shots > 0) {
+      if (latest_launch > last_seen_launch) {
+        const uint64_t delta = latest_launch - last_seen_launch;
+        inflight_fire_tokens =
+          static_cast<int>(std::max<int64_t>(0, static_cast<int64_t>(inflight_fire_tokens) - static_cast<int64_t>(delta)));
+        last_seen_launch = latest_launch;
+      } else if (inflight_fire_tokens > 0 && (sim_t - last_fire_token_t) > 0.25) {
+        // Expire stale token if simulator ignored a fire_advice due to cooldown
+        inflight_fire_tokens = 0;
+      }
+      const uint64_t fired_so_far =
+        (latest_launch >= warmup_launch) ? (latest_launch - warmup_launch) : 0ULL;
+      if (fired_so_far >= max_eval_shots) {
+        shot_cap_reached = true;
+      }
     }
 
     GimbalCmd cmd{};
@@ -993,7 +1028,21 @@ int main(int argc, char ** argv)
       cmd.yaw_deg = static_cast<float>(plan.yaw * 180.0 / M_PI);
       cmd.pitch_deg = static_cast<float>(plan.pitch * 180.0 / M_PI);
       cmd.distance_m = static_cast<float>(dist);
-      cmd.fire_advice = (!in_warmup && !draining && plan.fire) ? 1 : 0;
+      bool allow_fire = (!in_warmup && !draining && plan.fire && !shot_cap_reached);
+      if (allow_fire && max_eval_shots > 0 && warmup_captured) {
+        const uint64_t fired_so_far =
+          (latest_launch >= warmup_launch) ? (latest_launch - warmup_launch) : 0ULL;
+        if (fired_so_far + static_cast<uint64_t>(inflight_fire_tokens) >= max_eval_shots) {
+          allow_fire = false;
+        } else {
+          // Count at most one pending shot per ~0.08s cooldown window
+          if (inflight_fire_tokens == 0 || (sim_t - last_fire_token_t) >= 0.08) {
+            inflight_fire_tokens++;
+            last_fire_token_t = sim_t;
+          }
+        }
+      }
+      cmd.fire_advice = allow_fire ? 1 : 0;
       cmd._pad[0] = 0x01;
       const float ff_yaw = plan.yaw_vel;
       const float ff_pitch = plan.pitch_vel;
@@ -1037,6 +1086,11 @@ int main(int argc, char ** argv)
     if (!targets.empty()) eval_tracked++;
     if (plan.control) eval_control++;
     if (plan.fire) eval_fire_cmd++;
+    if (
+      plan.control && ((plan.fire_gate_mask & 0x3Fu) == 0x3Fu) &&
+      ((plan.fire_gate_mask & auto_aim::FIRE_GATE_GIMBAL) == 0u)) {
+      eval_gimbal_blocked++;
+    }
 
     if (plan.control) {
       const double cy = static_cast<double>(plan.yaw);
@@ -1347,6 +1401,7 @@ int main(int argc, char ** argv)
             << " track_rate=" << (eval_frames > 0 ? 100.0 * eval_tracked / eval_frames : 0.0) << "%"
             << " control_rate=" << (eval_frames > 0 ? 100.0 * eval_control / eval_frames : 0.0) << "%"
             << " fire_rate=" << (eval_frames > 0 ? 100.0 * eval_fire_cmd / eval_frames : 0.0) << "%"
+            << " gimbal_gate_blocked=" << eval_gimbal_blocked
             << " tracker_reset_count=" << tracker_reset_count
             << " gt_sync_mismatches=" << gt_sync_mismatches
             << std::endl;
