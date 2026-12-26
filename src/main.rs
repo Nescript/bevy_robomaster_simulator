@@ -42,7 +42,8 @@ use crate::systems::{
     controller_shoot_pressed, dart_launch, following_controls, freecam_controls, gimbal_controls,
     gimbal_pid_controls, projectile_aerodynamics, projectile_launch, remote_gimbal_controls,
     remote_vehicle_controls, sample_gamepad_controller, sample_keyboard_controller,
-    scenario_driver_system, screenshot_on_f2, screenshot_saving, setup_projectile,
+    decoy_driver_system, scenario_driver_system, screenshot_on_f2, screenshot_saving,
+    setup_projectile,
     switch_slapper_control, tick_projectile_cooldown, uav_launch, update_auto_aim_subscription,
     update_chassis_observation, update_help_text, vehicle_controls,
 };
@@ -233,6 +234,7 @@ fn main() {
                     vehicle_controls.run_if(|mode: Res<CameraMode>| mode.0 != FollowingType::Free),
                     remote_vehicle_controls,
                     scenario_driver_system,
+                    decoy_driver_system,
                     gimbal_controls,
                     gimbal_pid_controls.run_if(|enabled: Res<SubscribeAutoAim>| {
                         enabled.load(std::sync::atomic::Ordering::Acquire)

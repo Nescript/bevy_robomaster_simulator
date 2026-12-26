@@ -5,8 +5,9 @@ use bevy::render::view::Tonemapping;
 use bevy_inspector_egui::bevy_egui::{EguiGlobalSettings, PrimaryEguiContext};
 
 use crate::components::{
-    ActiveSlapper, Controlled, DartLaunch, GameLayer, Infantry, InfantryChassis, InfantryGimbal,
-    InfantryLaunchOffset, InfantryViewOffset, MainCamera, PreciousCollision, SlapperInfantry,
+    ActiveSlapper, Controlled, DartLaunch, DecoyInfantry, GameLayer, Infantry, InfantryChassis,
+    InfantryGimbal, InfantryLaunchOffset, InfantryViewOffset, MainCamera, PreciousCollision,
+    SlapperInfantry,
 };
 use crate::config::SimulationConfig;
 use crate::robomaster::prelude::{OutpostRoot, ScanArmor, Team};
@@ -133,16 +134,18 @@ pub fn setup_vehicle(
         &Infantry,
         Option<&Controlled>,
         Option<&ActiveSlapper>,
+        Option<&DecoyInfantry>,
     )>,
     sim_config: Res<SimulationConfig>,
 ) {
-    let (root, infantry, is_local, is_active) = root_query
+    let (root, infantry, is_local, is_active, is_decoy) = root_query
         .get(root)
         .expect("setup_vehicle called on an entity that is not an Infantry root");
     let team = infantry.team;
     let config = infantry.config;
     let is_local = is_local.is_some();
     let is_active = is_active.is_some();
+    let is_decoy = is_decoy.is_some();
     if is_local {
         query.children.iter_descendants(root).for_each(|e| {
             commands.entity(e).insert(Controlled);
@@ -152,6 +155,9 @@ pub fn setup_vehicle(
             commands.entity(e).insert(SlapperInfantry);
             if is_active {
                 commands.entity(e).insert(ActiveSlapper);
+            }
+            if is_decoy {
+                commands.entity(e).insert(DecoyInfantry);
             }
         });
     }
@@ -182,15 +188,30 @@ pub fn setup_vehicle(
     {
         let scripted = matches!(
             scenario.as_str(),
-            "baseline_static" | "sudden_stop" | "variable_spin"
+            "baseline_static" | "sudden_stop" | "variable_spin" | "csv_traj"
         );
-        if !is_local && is_active && scripted {
+        let use_traj_z = scenario == "csv_traj"
+            && std::env::var("DAEDALUS_TRAJ_USE_Z")
+                .ok()
+                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        let use_traj_tilt = scenario == "csv_traj"
+            && std::env::var("DAEDALUS_TRAJ_TILT")
+                .ok()
+                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        if !is_local && (is_active || is_decoy) && scripted {
             commands.entity(root).insert((
                 Friction::ZERO,
                 LinearDamping(0.0),
                 AngularDamping(0.0),
-                LockedAxes::new().lock_rotation_x().lock_rotation_z(),
             ));
+            if !(is_active && use_traj_tilt) {
+                commands
+                    .entity(root)
+                    .insert(LockedAxes::new().lock_rotation_x().lock_rotation_z());
+            }
+            if is_active && use_traj_z {
+                commands.entity(root).insert(GravityScale(0.0));
+            }
         } else {
             commands.entity(root).insert(
                 LockedAxes::new().lock_rotation_x().lock_rotation_z(),

@@ -82,4 +82,5 @@ docker exec \
   -e DAEDALUS_FIXED_DT_MS="${DAEDALUS_FIXED_DT_MS:-}" \
   -e DAEDALUS_INFER_DELAY_MS="${DAEDALUS_INFER_DELAY_MS:-}" \
   -e DAEDALUS_MAX_EVAL_SHOTS="${DAEDALUS_MAX_EVAL_SHOTS:-}" \
+  -e DAEDALUS_DEBUG_SHOTS="${DAEDALUS_DEBUG_SHOTS:-0}" \
   ros1_noetic_dev bash -c "cd ${SIM_DIR}/eval_client && TALOS_SHM_DIR=${SHM_DIR} ${EVAL_BIN} --scenario ${SCENARIO} --duration ${DURATION} --warmup ${WARMUP} ${EXTRA_ARGS}"

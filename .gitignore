@@ -20,7 +20,8 @@ daedalus_*.log
 .pi/
 .pi-subagents/
 real2sim_bags*/
-real2sim_trajs/
+real2sim_trajs/*
+!real2sim_trajs/match26_*.csv
 real2sim/bags/
 real2sim/build_p1/
 real2sim/logs/

@@ -31,7 +31,7 @@
 相关实现：[main.rs](../src/main.rs)、[capture.rs](../src/talos/capture.rs)、[plugin.rs](../src/talos/plugin.rs)、[gimbal_pid.rs](../src/systems/gimbal_pid.rs)
 
 - **固定步长与逐帧同步握手**：设置 `DAEDALUS_FIXED_DT_MS` 启用 `TimeUpdateStrategy::ManualDuration`；设置 `DAEDALUS_LOCKSTEP=1` 启用基于 `Time<Virtual>::pause()` / `unpause()`、`LockstepCaptureGate` 与 `LATEST_PUBLISHED_IMG_TS` 的非阻塞逐帧 ACK 握手。仿真器每渲染并发布一帧图像、Pose 与 GroundTruth 后暂停虚拟时间，等待评测端返回同时间戳 `GimbalCmd` 后再推进下一物理步，彻底消除宿主机 CPU/GPU 负载波动造成的跳帧与非确定性。
-- **真实推理/通信/击发延迟队列**：`TalosPlugin` 在 `PendingGimbalCmdQueue` 与 `PendingFireQueue` 中注入推理延迟 `DAEDALUS_INFER_DELAY_MS`（锁步默认 `18.0 ms`）、随机化指令传输延迟 `DAEDALUS_CMD_DELAY_MS`（`realistic` 默认 `10.0 ± 1.5 ms`）及击发延迟 `DAEDALUS_FIRE_DELAY_MS`（`realistic` 默认 `25.0 ± 3.0 ms`）。
+- **真实推理/通信/击发延迟队列**：`TalosPlugin` 在 `PendingGimbalCmdQueue` 与 `PendingFireQueue` 中使用无偏最近物理步长取整（`round()`），注入实测推理延迟 `DAEDALUS_INFER_DELAY_MS`（默认 `12.0 ms` 标准 NUC，高性能 NUC 可设 `6.0 ms`）、随机化指令传输延迟 `DAEDALUS_CMD_DELAY_MS`（`realistic` 默认 `10.0 ± 1.5 ms`）及击发延迟 `DAEDALUS_FIRE_DELAY_MS`（`realistic` 默认 `25.0 ± 3.0 ms`）。
 - **速率与加速度饱和的 PID + 前馈闭环**：`gimbal_pid_controls` 不再瞬移云台姿态，而是在 `GimbalAimTracker` 上运行双轴独立 PID + 前馈闭环。启用 `DAEDALUS_SCENARIO` 时默认参数为 `kp=24.0`、`kd=0.05`、`max_rate=25.0 rad/s`、`max_yaw_acc=55.0 rad/s²`、`max_pitch_acc=90.0 rad/s²`（均可通过环境变量覆写）。
 
 ### 4. 多通道确定性噪声与图像退化注入
@@ -86,7 +86,7 @@ docker exec ros1_noetic_dev bash -c '
 
 1. **C++ 单元测试（快速回归）**：先跑 `sp_vision_25` 对应的运动学/火控单元测试（如 `sudden_stop_test`、`variable_spin_test`、`outpost_target_model_test`）。
 2. **L0 离线真实录包自监督评估（如有 Real2Sim 管线）**：用真实海康录包提取的轨迹检验 0.14s 相位预测与虚拟命中率，防止改坏真实视觉特征下的估计精度。
-3. **Daedalus 60 Hz 确定性锁步全套闭环（`run_suite.sh`）**：固定 `DAEDALUS_LOCKSTEP=1`、`DAEDALUS_FIXED_DT_MS=16.667`、`DAEDALUS_INFER_DELAY_MS=18.0` 与同一 `SEED=42`，对比改动前后全部工况的物理命中率、收敛时间和云台控制平滑度。
+3. **Daedalus 60 Hz 确定性锁步全套闭环（`run_suite.sh`）**：固定 `DAEDALUS_LOCKSTEP=1`、`DAEDALUS_FIXED_DT_MS=16.667`、`DAEDALUS_INFER_DELAY_MS=12.0`（或高性能 NUC `6.0`）与同一 `SEED=42`，对比改动前后全部工况的物理命中率、收敛时间和云台控制平滑度。
 4. **L1 Real2Sim 实车轨迹闭环（若本地配置了 `real2sim/`）**：用实车 FOV（`33.49°`）和重构实车轨迹 + Domain Randomization 验证是否引入对真实非理想运动的过拟合回退。
 
 ### 3. 常用评测命令
@@ -100,7 +100,7 @@ docker exec ros1_noetic_dev bash -c '
 示例 1：运行 60 Hz 锁步 + `realistic` 噪声的静态基线（3.5m）：
 ```bash
 cd /home/nesc/track_ws/daedalus_sim
-DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=18.0 \
+DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=12.0 \
 DAEDALUS_NOISE_PROFILE=realistic DAEDALUS_NOISE_SEED=42 \
 DAEDALUS_TARGET_DIST=3.5 DAEDALUS_STATIC_VYAW=0.0 \
 ./run_eval.sh baseline_static 12 2
@@ -108,7 +108,7 @@ DAEDALUS_TARGET_DIST=3.5 DAEDALUS_STATIC_VYAW=0.0 \
 
 示例 2：单独调试急停换向场景并指定自定义 YAML 配置：
 ```bash
-DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=18.0 \
+DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=12.0 \
 DAEDALUS_NOISE_PROFILE=realistic DAEDALUS_NOISE_SEED=42 \
 DAEDALUS_STOP_SPEED=3.5 DAEDALUS_STOP_RANGE=1.35 DAEDALUS_STOP_ACCEL=9.0 \
 DAEDALUS_STOP_ANGLE_DEG=20.0 DAEDALUS_STOP_DUR=0.45 DAEDALUS_STOP_VYAW=1.5 \
@@ -131,7 +131,7 @@ DAEDALUS_STOP_ANGLE_DEG=20.0 DAEDALUS_STOP_DUR=0.45 DAEDALUS_STOP_VYAW=1.5 \
 ```bash
 cd /home/nesc/track_ws/daedalus_sim
 DAEDALUS_JOBS=2 \
-DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=18.0 \
+DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=12.0 \
 ./run_suite.sh \
   /home/nesc/track_ws/daedalus_sim/eval_client/build/daedalus_eval \
   realistic 42 12 2 \
@@ -139,8 +139,20 @@ DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=18.0 \
 ```
 > 若仅快速筛选核心工况，可先跑 `"C0 C1 C8 C4 C6 C7 C9C H7"`；定版前再跑全量 19 用例（含 `C9A–C9C` 7m 远距与 `H1–H7` 恶劣压力用例）。
 
-#### C. `csv_traj` 实车轨迹回放与 Real2Sim L0/L1 套件
-任何符合 `t_s,x,y,z,vx,vy,yaw,vyaw,...`（ROS 坐标系）的 CSV 轨迹都可以直接驱动目标车，并叠加时间缩放、距离偏置和航向镜像做 Domain Randomization：
+**RM2026 赛场对抗专项套件（`M1`–`M6`）**：
+```bash
+cd /home/nesc/track_ws/daedalus_sim
+DAEDALUS_JOBS=2 \
+DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=12.0 \
+./run_suite.sh \
+  /home/nesc/track_ws/daedalus_sim/eval_client/build/daedalus_eval \
+  realistic 42 12 2 \
+  "M1 M2 M3 M4 M5 M6"
+```
+> 在 `dx_track` 仓库中也可直接通过统一入口运行：`./scripts/test_daedalus_hit_rate.sh --suite match`（支持 `--infer-delay 6.0` 切换高性能 NUC 口径，或 `--cases "M1 M2"` 挑选单项）。
+
+#### C. `csv_traj` 实车/3D 轨迹回放与 Real2Sim L0/L1 套件
+任何符合 `t_s,x,y,z,vx,vy,yaw,vyaw[,vz,pitch,roll]`（ROS 坐标系；后三列可选，分别由 `DAEDALUS_TRAJ_USE_Z=1` 与 `DAEDALUS_TRAJ_TILT=1` 启用 3D 垂向运动与斜坡俯仰/横滚倾角，距离范围放宽至 `0.8–16.0 m`）的 CSV 轨迹都可以直接驱动目标车，并叠加时间缩放、距离偏置和航向镜像做 Domain Randomization：
 ```bash
 DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=13.470 DAEDALUS_INFER_DELAY_MS=18.0 \
 DAEDALUS_CAMERA_FOV_DEG=33.4904 \
@@ -184,6 +196,12 @@ cd /home/nesc/track_ws/daedalus_sim
 | `H1`–`H4` | 混合 | `harsh` 强噪声 + 强运动模糊 + 高丢帧率下的鲁棒性压力测试 |
 | `H5`–`H6` | 混合 | 慢云台执行器（`KP=14.0`, `MAX_YAW_ACC=30.0`, `CMD_DELAY=22±4 ms`）下的防震荡与前馈匹配 |
 | `H7` | `variable_spin` | 7.0m 远距离 + `harsh` 噪声 + 变速小陀螺平移综合极限 |
+| `M1` | `csv_traj` | 斜坡 3D 垂向运动 + 车体 15° 倾角 + 己方高地平台 `0.60 m`（`match26_m1_slope_3d.csv`） |
+| `M2` | `variable_spin` | 双蓝车近邻交叉干扰（3 号主靶 + 4 号对穿干扰车 `DecoyInfantry`），考核多目标关联与防误切 |
+| `M3` | `sudden_stop` | 双侧掩体长遮挡（`0.55–0.70 s`）+ 边缘探头，考核遮挡重捕获首帧收敛与防误发 |
+| `M4` | `variable_spin` | `1.55 m` 超近距贴脸 + 己方底盘 `10 rad/s` 高速自旋及耦合抖动 |
+| `M5` | `csv_traj` | 小陀螺平移中的瞬时碰撞速度反向与角速度骤降（`match26_m5_collision_impulse.csv`） |
+| `M6` | `variable_spin` | `10.5 m` 远距长焦（`25° FOV`）+ 气动阻力 + `0.75 m/s` 弹速扰动 |
 
 ---
 
@@ -197,7 +215,8 @@ cd /home/nesc/track_ws/daedalus_sim
    - `shots_per_sec` 与 `physics_eval_shots`：只提高发弹频率或无脑连发会拉低命中率并暴露空发问题；对比两个版本时需同时看 `physics_eval_hit_rate` 与 `hits_per_sec`。
 2. **命中与弹道核心指标**：
    - `physics_eval_hit_rate`（`physics_eval_hits / physics_eval_shots`）：仅统计 `warmup` 结束后的严格正面物理命中率，**是最终核心指标**。
-   - `center_pos_rmse_mm`、`vel_rmse_mps`、`pnp_mean_radius_diff_mm`：定位前端视觉/PnP/EKF 中心与速度误差。
+   - `center_pos_rmse_mm`、`vel_rmse_mps`、`z_rmse_mm`、`vz_rmse_mps`、`pnp_mean_radius_diff_mm`：定位前端视觉/PnP/EKF 水平与垂向估计误差。
+   - `fire_gate_breakdown`：7 路火控门控（`snap / angle / brake / occl / track / armor_hit / gimbal`）拦截占比、独占拦截帧数，以及 `mean_hit_prob`、`mean_center_blend`。设置 `DAEDALUS_DEBUG_SHOTS=1` 可在 `stderr` 打印前 40 发逐发垂向/俯仰诊断。
 3. **敏捷机动分项指标**：
    - 急停：`stop_settle_ms`（期望尽早收敛）、`stop_overshoot_rms_mm` / `peak_mm`、`stop_center_aim_rms_deg`、`reverse_settle_ms`。
    - 变速小陀螺：`vyaw_rmse`（rad/s）、`pred_140ms_phase_rmse_deg` / `p95_deg`（140ms 前推相位误差）、`mean_aim_lat_err_mm`。
@@ -228,15 +247,22 @@ DAEDALUS_NOISE_PROFILE=realistic DAEDALUS_NOISE_SEED=42 \
 | `DAEDALUS_LOCKSTEP` | `0`（套件推荐 `1`） | 开启 `Time<Virtual>` 确定性锁步握手 |
 | `DAEDALUS_FIXED_DT_MS` | 不设（60Hz 填 `16.667`，200Hz 填 `5.0`） | 固定仿真物理/帧步长（ms） |
 | `DAEDALUS_PHYSICS_FIXED_HZ` | `max(config.physics.fixed_hz, 1000/dt)` | 显式覆盖物理引擎 `Time<Fixed>` 频率（Hz） |
-| `DAEDALUS_INFER_DELAY_MS` | `18.0` | 锁步下注入的视觉推理延迟（ms） |
+| `DAEDALUS_INFER_DELAY_MS` | `12.0`（高性能 NUC: `6.0`） | 锁步下注入的实测视觉推理延迟（ms） |
 | `DAEDALUS_STRICT_ARMOR_HIT` | `1` | 严格正面装甲板击中判定开关（防做假账） |
 | `DAEDALUS_ARMOR_MIN_NORMAL_SPEED` | `8.0` | 有效命中最小法向相对速度（m/s） |
 | `DAEDALUS_ARMOR_MAX_INCIDENCE_DEG` | `60.0` | 有效命中最大入射角（deg） |
 | `DAEDALUS_AERO_ENABLED` | `1` | 17mm 弹丸空气动力学阻力开关 |
+| `DAEDALUS_BULLET_SPEED` / `STD` | `config` / `realistic: 0.35` | 覆盖弹丸初速均值（m/s）与随机初速标准差（m/s） |
 | `DAEDALUS_NOISE_PROFILE` | `off`（套件默认 `realistic`） | 噪声档位：`off` / `realistic` / `harsh` |
 | `DAEDALUS_NOISE_SEED` | `42` | 仿真器与客户端共享的确定性噪声种子 |
-| `DAEDALUS_CAMERA_FOV_DEG` | `45.0` | 相机垂直 FOV（如实车标定可设为 `33.4904`） |
+| `DAEDALUS_CAMERA_FOV_DEG` | `45.0` | 相机垂直 FOV（如实车标定可设为 `33.4904`，长焦 `25.0`） |
+| `DAEDALUS_SELF_Z` | `0.0` | 己方高地平台高度（m，>0.01 时自动生成高地平台并抬高己方车体） |
+| `DAEDALUS_SELF_VYAW` / `SELF_SPIN_WOBBLE_DEG` | `0.0` / 自旋时 `0.18` | 己方底盘自旋角速度（rad/s）及旋转耦合机械抖动幅值（deg） |
+| `DAEDALUS_TRAJ_USE_Z` / `TRAJ_TILT` | `0` / `0` | `csv_traj` 启用 3D 垂向位置速度（关重力）与车体俯仰/横滚倾角（解 X/Z 旋转锁） |
+| `DAEDALUS_DECOY_MODE` / `TEAM` | 空 / `blue` | 生成 4 号干扰车（`cross` 对穿，`blue` 敌方或 `red` 友军挡线），配套 `Z_OFFSET`/`RANGE`/`OMEGA`/`VYAW` |
+| `DAEDALUS_OCCL_WALLS` / `OCCL_CENTER_PILLAR` | `0` / `0` | 启用双侧掩体墙（`WIDTH`/`HEIGHT`/`GAP`）或中央立柱遮挡（`PILLAR_WIDTH`/`HEIGHT`/`GAP`） |
 | `DAEDALUS_GIMBAL_KP` / `KD` / `MAX_RATE` / `MAX_YAW_ACC` | 场景 `24.0` / `0.05` / `25.0` / `55.0` | 闭环云台执行器 PID 与动力学饱和限幅 |
-| `DAEDALUS_CMD_DELAY_MS` / `FIRE_DELAY_MS` | `realistic`: `10.0` / `25.0` | 云台指令延迟与击发执行延迟均值（ms） |
+| `DAEDALUS_CMD_DELAY_MS` / `FIRE_DELAY_MS` | `realistic`: `10.0` / `25.0` | 云台指令延迟与击发执行延迟均值（ms，按最近物理步长无偏取整） |
+| `DAEDALUS_DEBUG_SHOTS` | `0` | 设为 `1` 时在 `daedalus_eval` `stderr` 输出前 40 发逐发垂向/俯仰诊断 |
 | `TALOS_SHM_DIR` | `/home/nesc/track_ws/.talos_shm` | 共享内存目录（`run_eval.sh` 按 PID 自动隔离） |
 | `DAEDALUS_JOBS` | `1` | `run_suite.sh` 并发评测进程数 |

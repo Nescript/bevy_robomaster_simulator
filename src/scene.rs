@@ -16,11 +16,13 @@ use bevy::world_serialization::{InstanceId, WorldAssetRoot, WorldInstance};
 use std::collections::HashMap;
 
 use crate::components::{
-    ActiveSlapper, Controlled, GameLayer, GroundRoot, Infantry, PreciousCollision, SlapperInfantry,
+    ActiveSlapper, Controlled, DecoyInfantry, GameLayer, GroundRoot, Infantry, PreciousCollision,
+    SlapperInfantry,
 };
 use crate::robomaster::power_rune::construct::setup_power_rune;
 use crate::robomaster::prelude::{
-    HERO_ROBOT_CONFIG, INFANTRY_THREE_CONFIG, PowerRuneRoot, Team, TechCoreRoot,
+    HERO_ROBOT_CONFIG, INFANTRY_FOUR_CONFIG, INFANTRY_THREE_CONFIG, PowerRuneRoot, Team,
+    TechCoreRoot,
 };
 use crate::robomaster::tech_core::construct::setup_tech_core;
 use crate::setup::{
@@ -260,6 +262,75 @@ async fn load_map(w: &AsyncWorld, assets: SceneAssets) -> SceneResult<LoadedMap>
                     wall_w, wall_h, wall_d, wall_gap, -target_dist, wall_x_abs, range
                 );
             }
+
+            let self_z = std::env::var("DAEDALUS_SELF_Z")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(0.0);
+            if self_z > 0.01 {
+                let plat_mesh = world
+                    .resource_mut::<Assets<Mesh>>()
+                    .add(Cuboid::new(1.4, 0.2, 1.4));
+                let plat_mat = world
+                    .resource_mut::<Assets<StandardMaterial>>()
+                    .add(StandardMaterial {
+                        base_color: Color::srgb(0.26, 0.28, 0.32),
+                        perceptual_roughness: 0.85,
+                        reflectance: 0.15,
+                        ..default()
+                    });
+                world.spawn((
+                    RigidBody::Static,
+                    Collider::cuboid(1.4, 0.2, 1.4),
+                    Friction::new(0.5),
+                    GameLayer::environment_collision_layers(),
+                    Mesh3d(plat_mesh),
+                    MeshMaterial3d(plat_mat),
+                    Transform::from_xyz(0.0, self_z - 0.1, 0.0),
+                ));
+                info!("Spawned high-ground player platform at y={:.2}m", self_z);
+            }
+
+            if std::env::var("DAEDALUS_OCCL_CENTER_PILLAR")
+                .ok()
+                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            {
+                let env_f32 = |k: &str, d: f32| {
+                    std::env::var(k)
+                        .ok()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .unwrap_or(d)
+                };
+                let target_dist = env_f32("DAEDALUS_TARGET_DIST", 4.5);
+                let pillar_w = env_f32("DAEDALUS_OCCL_PILLAR_WIDTH", 0.55);
+                let pillar_h = env_f32("DAEDALUS_OCCL_PILLAR_HEIGHT", 1.20);
+                let pillar_gap = env_f32("DAEDALUS_OCCL_PILLAR_GAP", 0.70);
+                let pillar_z = -target_dist + pillar_gap;
+                let pillar_mesh = world
+                    .resource_mut::<Assets<Mesh>>()
+                    .add(Cuboid::new(pillar_w, pillar_h, pillar_w));
+                let pillar_mat = world
+                    .resource_mut::<Assets<StandardMaterial>>()
+                    .add(StandardMaterial {
+                        base_color: Color::srgb(0.85, 0.35, 0.12),
+                        perceptual_roughness: 0.75,
+                        reflectance: 0.2,
+                        ..default()
+                    });
+                world.spawn((
+                    RigidBody::Static,
+                    Collider::cuboid(pillar_w, pillar_h, pillar_w),
+                    Friction::new(0.5),
+                    GameLayer::environment_collision_layers(),
+                    Mesh3d(pillar_mesh),
+                    MeshMaterial3d(pillar_mat),
+                    Transform::from_xyz(0.0, pillar_h * 0.5, pillar_z),
+                ));
+                info!(
+                    "Spawned center occlusion pillar: size={:.2}x{:.2}m at z={:.2}m",
+                    pillar_w, pillar_h, pillar_z
+                );
+            }
         })
         .await;
         return Ok(LoadedMap {
@@ -367,12 +438,17 @@ impl LoadedMap {
     async fn spawn_robots(self, w: &AsyncWorld) -> SceneResult<()> {
         let scenario = std::env::var("DAEDALUS_SCENARIO").ok().filter(|s| !s.is_empty());
         if scenario.is_some() {
+            let self_z = std::env::var("DAEDALUS_SELF_Z")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(0.0)
+                .max(0.0);
             // Robots last, so they can never become dynamic over an empty world.
             let player = w
                 .spawn(
                     WorldAssetRoot(self.robots.infantry.clone()),
                     (
-                        Transform::from_xyz(0.0, 0.232, 0.0),
+                        Transform::from_xyz(0.0, 0.232 + self_z, 0.0),
                         Infantry::new(Team::Red, INFANTRY_THREE_CONFIG),
                         Controlled,
                     ),
@@ -410,6 +486,47 @@ impl LoadedMap {
                 )
                 .await?;
             w.run(setup_vehicle, slapper).await;
+
+            let decoy_mode = std::env::var("DAEDALUS_DECOY_MODE")
+                .ok()
+                .filter(|s| !s.is_empty());
+            if decoy_mode.is_some() {
+                let decoy_team = match std::env::var("DAEDALUS_DECOY_TEAM")
+                    .unwrap_or_else(|_| "blue".to_string())
+                    .trim()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "red" => Team::Red,
+                    _ => Team::Blue,
+                };
+                let z_off = std::env::var("DAEDALUS_DECOY_Z_OFFSET")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(-0.55);
+                let decoy_range = std::env::var("DAEDALUS_DECOY_RANGE")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(1.4);
+                let decoy = w
+                    .spawn(
+                        WorldAssetRoot(self.robots.infantry.clone()),
+                        (
+                            Transform::from_xyz(decoy_range, 0.232, -target_dist - z_off),
+                            Infantry::new(decoy_team, INFANTRY_FOUR_CONFIG),
+                            SlapperInfantry,
+                            DecoyInfantry,
+                        ),
+                    )
+                    .await?;
+                w.run(setup_vehicle, decoy).await;
+                info!(
+                    "Spawned DecoyInfantry (team={:?}, armor=4) at x={:.2}, z={:.2}",
+                    decoy_team,
+                    decoy_range,
+                    -target_dist - z_off
+                );
+            }
 
             return Ok(());
         }

@@ -43,3 +43,7 @@ pub struct SlapperInfantry;
 /// Marker for the currently active (controlled) SlapperInfantry
 #[derive(Component)]
 pub struct ActiveSlapper;
+
+/// Marker for a scripted secondary/decoy robot (e.g. crossing enemy or teammate in multi-target tests)
+#[derive(Component)]
+pub struct DecoyInfantry;

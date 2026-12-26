@@ -2,8 +2,8 @@ use bevy::prelude::*;
 use std::sync::atomic::Ordering;
 
 use crate::components::{
-    ActiveSlapper, Controlled, Infantry, InfantryChassis, InfantryGimbal, SlapperInfantry,
-    SubscribeAutoAim,
+    ActiveSlapper, Controlled, DecoyInfantry, Infantry, InfantryChassis, InfantryGimbal,
+    SlapperInfantry, SubscribeAutoAim,
 };
 use crate::config::SimulationConfig;
 use crate::robomaster::vehicle::movement::VehicleDynamic;
@@ -91,17 +91,29 @@ pub fn vehicle_controls(
     );
 
     let (mut chassis_transform, mut chassis_data) = chassis.into_inner();
-    update_chassis_rotation(
-        &mut chassis_transform,
-        &mut chassis_data,
-        controller.chassis_yaw,
-        controller.chassis_roll,
-        controller.chassis_pitch,
-        config.vehicle.rotation_speed,
-        config.vehicle.yaw_acceleration,
-        config.vehicle.tilt_rotation_speed,
-        dt,
-    );
+    let self_vyaw = env_f32("DAEDALUS_SELF_VYAW", 0.0);
+    if self_vyaw.abs() > 1e-4 {
+        chassis_data.yaw_velocity = self_vyaw;
+        chassis_data.yaw += self_vyaw * dt;
+        chassis_transform.rotation = Quat::from_euler(
+            EulerRot::YXZ,
+            chassis_data.yaw,
+            chassis_data.pitch,
+            chassis_data.roll,
+        );
+    } else {
+        update_chassis_rotation(
+            &mut chassis_transform,
+            &mut chassis_data,
+            controller.chassis_yaw,
+            controller.chassis_roll,
+            controller.chassis_pitch,
+            config.vehicle.rotation_speed,
+            config.vehicle.yaw_acceleration,
+            config.vehicle.tilt_rotation_speed,
+            dt,
+        );
+    }
 }
 
 pub fn remote_vehicle_controls(
@@ -124,7 +136,12 @@ pub fn remote_vehicle_controls(
 ) {
     if std::env::var("DAEDALUS_SCENARIO")
         .ok()
-        .is_some_and(|s| matches!(s.as_str(), "baseline_static" | "sudden_stop" | "variable_spin"))
+        .is_some_and(|s| {
+            matches!(
+                s.as_str(),
+                "baseline_static" | "sudden_stop" | "variable_spin" | "csv_traj"
+            )
+        })
     {
         return;
     }
@@ -145,17 +162,29 @@ pub fn remote_vehicle_controls(
     );
 
     let (mut chassis_transform, mut chassis_data) = chassis.into_inner();
-    update_chassis_rotation(
-        &mut chassis_transform,
-        &mut chassis_data,
-        controller.chassis_yaw,
-        controller.chassis_roll,
-        controller.chassis_pitch,
-        config.vehicle.rotation_speed,
-        config.vehicle.yaw_acceleration,
-        config.vehicle.tilt_rotation_speed,
-        dt,
-    );
+    let self_vyaw = env_f32("DAEDALUS_SELF_VYAW", 0.0);
+    if self_vyaw.abs() > 1e-4 {
+        chassis_data.yaw_velocity = self_vyaw;
+        chassis_data.yaw += self_vyaw * dt;
+        chassis_transform.rotation = Quat::from_euler(
+            EulerRot::YXZ,
+            chassis_data.yaw,
+            chassis_data.pitch,
+            chassis_data.roll,
+        );
+    } else {
+        update_chassis_rotation(
+            &mut chassis_transform,
+            &mut chassis_data,
+            controller.chassis_yaw,
+            controller.chassis_roll,
+            controller.chassis_pitch,
+            config.vehicle.rotation_speed,
+            config.vehicle.yaw_acceleration,
+            config.vehicle.tilt_rotation_speed,
+            dt,
+        );
+    }
 }
 
 fn env_f32(name: &str, default_val: f32) -> f32 {
@@ -170,10 +199,14 @@ pub struct TrajSample {
     t_s: f32,
     x_ros: f32,
     y_ros: f32,
+    z_ros: f32,
     vx_ros: f32,
     vy_ros: f32,
+    vz_ros: Option<f32>,
     yaw_ros: f32,
     vyaw_ros: f32,
+    pitch_ros: f32,
+    roll_ros: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -213,13 +246,27 @@ impl CsvTrajectory {
             let t_s = p(0)?;
             let x_ros = p(1)?;
             let y_ros = p(2)?;
-            // col[3] is z_ros (arena chassis rides on flat floor)
-            let _z_ros = p(3)?;
+            let z_ros = p(3)?;
             let vx_ros = p(4)?;
             let vy_ros = p(5)?;
             let yaw_ros = p(6)?;
             let vyaw_ros = p(7)?;
-            if ![t_s, x_ros, y_ros, vx_ros, vy_ros, yaw_ros, vyaw_ros]
+            let vz_ros = if cols.len() >= 9 && !cols[8].is_empty() {
+                cols[8].parse::<f32>().ok().filter(|v| v.is_finite())
+            } else {
+                None
+            };
+            let pitch_ros = if cols.len() >= 10 && !cols[9].is_empty() {
+                cols[9].parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            let roll_ros = if cols.len() >= 11 && !cols[10].is_empty() {
+                cols[10].parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            if ![t_s, x_ros, y_ros, z_ros, vx_ros, vy_ros, yaw_ros, vyaw_ros]
                 .into_iter()
                 .all(f32::is_finite)
             {
@@ -229,10 +276,14 @@ impl CsvTrajectory {
                 t_s,
                 x_ros,
                 y_ros,
+                z_ros,
                 vx_ros,
                 vy_ros,
+                vz_ros,
                 yaw_ros,
                 vyaw_ros,
+                pitch_ros,
+                roll_ros,
             });
         }
         if samples.len() < 2 {
@@ -248,9 +299,7 @@ impl CsvTrajectory {
         Self::parse_str(&content)
     }
 
-    /// Evaluate ROS-frame state `(x, y, vx, vy, yaw, vyaw)` at elapsed sim time `t_s`,
-    /// applying optional time scale, looping, distance offset, yaw mirror flip, and yaw offset.
-    pub fn sample_ros(
+    pub fn sample_ros_with_tilt(
         &self,
         t_s: f32,
         time_scale: f32,
@@ -258,7 +307,7 @@ impl CsvTrajectory {
         dist_offset: f32,
         yaw_flip: bool,
         yaw_offset_rad: f32,
-    ) -> (f32, f32, f32, f32, f32, f32) {
+    ) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) {
         let t0 = self.samples.first().unwrap().t_s;
         let t1 = self.samples.last().unwrap().t_s;
         let dur = (t1 - t0).max(1e-3);
@@ -287,20 +336,51 @@ impl CsvTrajectory {
         };
         let mut x = s0.x_ros + alpha * (s1.x_ros - s0.x_ros) + dist_offset;
         let mut y = s0.y_ros + alpha * (s1.y_ros - s0.y_ros);
+        let z = s0.z_ros + alpha * (s1.z_ros - s0.z_ros);
         let ts = time_scale.max(0.05);
         let vx = (s0.vx_ros + alpha * (s1.vx_ros - s0.vx_ros)) * ts;
         let mut vy = (s0.vy_ros + alpha * (s1.vy_ros - s0.vy_ros)) * ts;
+        let vz = match (s0.vz_ros, s1.vz_ros) {
+            (Some(v0), Some(v1)) => (v0 + alpha * (v1 - v0)) * ts,
+            _ if dt > 1e-6 => ((s1.z_ros - s0.z_ros) / dt) * ts,
+            _ => 0.0,
+        };
         let dyaw = wrap_pi_f32(s1.yaw_ros - s0.yaw_ros);
         let mut yaw = wrap_pi_f32(s0.yaw_ros + alpha * dyaw + yaw_offset_rad);
         let mut vyaw = (s0.vyaw_ros + alpha * (s1.vyaw_ros - s0.vyaw_ros)) * ts;
+        let pitch = s0.pitch_ros + alpha * (s1.pitch_ros - s0.pitch_ros);
+        let mut roll = s0.roll_ros + alpha * (s1.roll_ros - s0.roll_ros);
         if yaw_flip {
             y = -y;
             vy = -vy;
             yaw = -yaw;
             vyaw = -vyaw;
+            roll = -roll;
         }
-        x = x.clamp(1.2, 12.0);
-        (x, y, vx, vy, yaw, vyaw)
+        x = x.clamp(0.8, 16.0);
+        (x, y, z, vx, vy, vz, yaw, vyaw, pitch, roll)
+    }
+
+    /// Evaluate ROS-frame state `(x, y, z, vx, vy, vz, yaw, vyaw)` at elapsed sim time `t_s`,
+    /// applying optional time scale, looping, distance offset, yaw mirror flip, and yaw offset.
+    pub fn sample_ros(
+        &self,
+        t_s: f32,
+        time_scale: f32,
+        loop_traj: bool,
+        dist_offset: f32,
+        yaw_flip: bool,
+        yaw_offset_rad: f32,
+    ) -> (f32, f32, f32, f32, f32, f32, f32, f32) {
+        let (x, y, z, vx, vy, vz, yaw, vyaw, _, _) = self.sample_ros_with_tilt(
+            t_s,
+            time_scale,
+            loop_traj,
+            dist_offset,
+            yaw_flip,
+            yaw_offset_rad,
+        );
+        (x, y, z, vx, vy, vz, yaw, vyaw)
     }
 }
 
@@ -546,23 +626,36 @@ pub fn scenario_driver_system(
                 let dist_offset = env_f32("DAEDALUS_TRAJ_DIST_OFFSET", 0.0);
                 let yaw_flip = env_f32("DAEDALUS_TRAJ_YAW_FLIP", 0.0) > 0.5;
                 let yaw_offset_rad = env_f32("DAEDALUS_TRAJ_YAW_OFFSET_DEG", 0.0).to_radians();
-                let (rx, ry, rvx, rvy, ryaw, rvyaw) = traj.sample_ros(
-                    t,
-                    time_scale,
-                    loop_traj,
-                    dist_offset,
-                    yaw_flip,
-                    yaw_offset_rad,
-                );
+                let use_z = env_f32("DAEDALUS_TRAJ_USE_Z", 0.0) > 0.5;
+                let use_tilt = env_f32("DAEDALUS_TRAJ_TILT", 0.0) > 0.5;
+                let (rx, ry, rz, rvx, rvy, rvz, ryaw, rvyaw, rpitch, rroll) = traj
+                    .sample_ros_with_tilt(
+                        t,
+                        time_scale,
+                        loop_traj,
+                        dist_offset,
+                        yaw_flip,
+                        yaw_offset_rad,
+                    );
                 let (bx, bz, bvx, bvz, byaw, bvyaw) =
                     ros_traj_to_bevy(rx, ry, rvx, rvy, ryaw, rvyaw);
                 *accum_yaw = byaw;
                 inf_tf.translation.x = bx;
                 inf_tf.translation.z = bz;
-                inf_tf.rotation = Quat::from_rotation_y(byaw);
+                if use_z {
+                    const BASE_Y: f32 = 0.232;
+                    inf_tf.translation.y = BASE_Y + rz.max(0.0);
+                    lin_vel.0.y = rvz;
+                }
+                let world_tilt = if use_tilt && (rpitch.abs() > 1e-4 || rroll.abs() > 1e-4) {
+                    Quat::from_euler(EulerRot::XYZ, -rpitch, 0.0, -rroll)
+                } else {
+                    Quat::IDENTITY
+                };
+                inf_tf.rotation = world_tilt * Quat::from_rotation_y(byaw);
                 lin_vel.0.x = bvx;
                 lin_vel.0.z = bvz;
-                ang_vel.0 = Vec3::new(0.0, bvyaw, 0.0);
+                ang_vel.0 = world_tilt * Vec3::new(0.0, bvyaw, 0.0);
                 if let Ok((mut chassis_tf, mut chassis_data)) = chassis_q.single_mut() {
                     chassis_tf.rotation = Quat::IDENTITY;
                     chassis_data.yaw = byaw;
@@ -587,6 +680,64 @@ pub fn scenario_driver_system(
         chassis_tf.rotation = Quat::IDENTITY;
         chassis_data.yaw = target_yaw;
         chassis_data.yaw_velocity = target_vyaw;
+    }
+}
+
+pub fn decoy_driver_system(
+    time: Res<Time>,
+    mut start_time: Local<Option<f32>>,
+    mut accum_yaw: Local<f32>,
+    mut infantry_q: Query<
+        (&mut Transform, &mut LinearVelocity, &mut AngularVelocity),
+        (With<DecoyInfantry>, With<Infantry>, Without<Controlled>, Without<ActiveSlapper>),
+    >,
+    mut chassis_q: Query<
+        (&mut Transform, &mut InfantryChassis),
+        (
+            With<DecoyInfantry>,
+            With<InfantryChassis>,
+            Without<InfantryGimbal>,
+            Without<Infantry>,
+        ),
+    >,
+) {
+    let Ok(mode) = std::env::var("DAEDALUS_DECOY_MODE") else {
+        return;
+    };
+    if mode.is_empty() {
+        return;
+    }
+    let Ok((mut inf_tf, mut lin_vel, mut ang_vel)) = infantry_q.single_mut() else {
+        return;
+    };
+    let dt = time.delta_secs();
+    let t0 = *start_time.get_or_insert_with(|| time.elapsed_secs());
+    let t = (time.elapsed_secs() - t0).max(0.0);
+
+    let target_dist = env_f32("DAEDALUS_TARGET_DIST", 4.0);
+    let z_off = env_f32("DAEDALUS_DECOY_Z_OFFSET", -0.55);
+    let range = env_f32("DAEDALUS_DECOY_RANGE", 1.4);
+    let omega = env_f32("DAEDALUS_DECOY_OMEGA", 1.7);
+    let vyaw = env_f32("DAEDALUS_DECOY_VYAW", -10.0);
+
+    let x = range * (omega * t + std::f32::consts::FRAC_PI_2).sin();
+    let vx = range * omega * (omega * t + std::f32::consts::FRAC_PI_2).cos();
+    let z_wave = 0.25 * (0.9 * t).sin();
+    let vz = 0.25 * 0.9 * (0.9 * t).cos();
+    let z = -target_dist - z_off + z_wave;
+
+    *accum_yaw = (*accum_yaw + vyaw * dt).rem_euclid(std::f32::consts::TAU);
+    inf_tf.translation.x = x;
+    inf_tf.translation.z = z;
+    inf_tf.rotation = Quat::from_rotation_y(*accum_yaw);
+    lin_vel.0.x = vx;
+    lin_vel.0.z = vz;
+    ang_vel.0 = Vec3::new(0.0, vyaw, 0.0);
+
+    if let Ok((mut chassis_tf, mut chassis_data)) = chassis_q.single_mut() {
+        chassis_tf.rotation = Quat::IDENTITY;
+        chassis_data.yaw = *accum_yaw;
+        chassis_data.yaw_velocity = vyaw;
     }
 }
 
@@ -812,16 +963,19 @@ mod tests {
         let csv = "# real2sim test traj\nt_s,x,y,z,vx,vy,yaw,vyaw,segment\n0.0,3.5,0.0,0.23,1.0,0.5,3.10,4.0,spin\n1.0,4.5,1.0,0.23,1.0,1.5,-3.08,8.0,spin\n";
         let traj = CsvTrajectory::parse_str(csv).expect("valid csv");
         // Wrap delta from +3.10 to -3.08 is +0.103185 rad, midpoint is ~+3.1516 wrapped ~ -3.1316
-        let (x, y, vx, vy, yaw, vyaw) = traj.sample_ros(0.5, 1.0, false, 1.5, false, 0.0);
+        let (x, y, z, vx, vy, vz, yaw, vyaw) = traj.sample_ros(0.5, 1.0, false, 1.5, false, 0.0);
         assert!((x - 5.5).abs() < 1e-4);
         assert!((y - 0.5).abs() < 1e-4);
+        assert!((z - 0.23).abs() < 1e-4);
         assert!((vx - 1.0).abs() < 1e-4);
         assert!((vy - 1.0).abs() < 1e-4);
+        assert!(vz.abs() < 1e-4);
         assert!((vyaw - 6.0).abs() < 1e-4);
         assert!((yaw.abs() - std::f32::consts::PI).abs() < 0.06);
 
         // Domain randomization: flip y/vy/yaw/vyaw and scale time by 1.2x
-        let (fx, fy, fvx, fvy, fyaw, fvyaw) = traj.sample_ros(0.5, 1.2, false, 0.0, true, 0.0);
+        let (fx, fy, _fz, fvx, fvy, _fvz, fyaw, fvyaw) =
+            traj.sample_ros(0.5, 1.2, false, 0.0, true, 0.0);
         assert!((fx - 4.1).abs() < 1e-4);
         assert!((fy + 0.6).abs() < 1e-4);
         assert!((fvx - 1.2).abs() < 1e-4);

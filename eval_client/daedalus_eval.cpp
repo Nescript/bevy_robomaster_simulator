@@ -769,6 +769,13 @@ int main(int argc, char ** argv)
 
   double pnp_err_sum_m = 0.0;
   int pnp_samples = 0;
+  double z_diff_sum = 0.0;
+  double z_diff_sq_sum = 0.0;
+  double vz_err_sq_sum = 0.0;
+  int gate_fail_count[7] = {0};
+  int gate_only_fail_count[7] = {0};
+  double eval_hit_prob_sum = 0.0;
+  double eval_center_blend_sum = 0.0;
   double eval_start_sim_t = warmup_sec;
   double eval_end_sim_t = warmup_sec;
 
@@ -1043,6 +1050,26 @@ int main(int argc, char ** argv)
         }
       }
       cmd.fire_advice = allow_fire ? 1 : 0;
+      if (allow_fire && has_gt) {
+        static const bool dbg_shots = []() {
+          const char * e = std::getenv("DAEDALUS_DEBUG_SHOTS");
+          return e && (std::strcmp(e, "1") == 0);
+        }();
+        static int dbg_n = 0;
+        if (dbg_shots && dbg_n < 40) {
+          const Eigen::Vector3d gt_rel(
+            gt_target.position[0] - t_muzzle2world.x(),
+            gt_target.position[1] - t_muzzle2world.y(),
+            gt_target.position[2] - t_muzzle2world.z());
+          const double gt_p_deg = -std::atan2(gt_rel.z(), std::max(0.2, gt_rel.head<2>().norm())) * 57.29578;
+          std::fprintf(
+            stderr,
+            "[SHOT %02d] t=%.2f gt_z=%.3f est_z=%.3f gt_vz=%.2f est_vz=%.2f cmd_p=%.2f fb_p=%.2f gt_p=%.2f hp=%.2f\n",
+            dbg_n++, sim_t, gt_target.position[2], x[4], gt_vel[2], x[5],
+            cmd.pitch_deg, gimbal_ypr[1] * 57.29578, gt_p_deg,
+            static_cast<double>(plan.hit_prob));
+        }
+      }
       cmd._pad[0] = 0x01;
       const float ff_yaw = plan.yaw_vel;
       const float ff_pitch = plan.pitch_vel;
@@ -1084,7 +1111,21 @@ int main(int argc, char ** argv)
     eval_detect_ms_sum += detect_ms;
     if (!armors.empty()) eval_detected++;
     if (!targets.empty()) eval_tracked++;
-    if (plan.control) eval_control++;
+    if (plan.control) {
+      eval_control++;
+      eval_hit_prob_sum += static_cast<double>(plan.hit_prob);
+      eval_center_blend_sum += static_cast<double>(plan.center_blend);
+      const uint8_t m = plan.fire_gate_mask;
+      for (int b = 0; b < 7; ++b) {
+        const uint8_t bit = static_cast<uint8_t>(1u << b);
+        if ((m & bit) == 0u) {
+          gate_fail_count[b]++;
+          if ((m | bit) == 0x7Fu) {
+            gate_only_fail_count[b]++;
+          }
+        }
+      }
+    }
     if (plan.fire) eval_fire_cmd++;
     if (
       plan.control && ((plan.fire_gate_mask & 0x3Fu) == 0x3Fu) &&
@@ -1169,7 +1210,12 @@ int main(int argc, char ** argv)
 
       const double dx = x[0] - gt_target.position[0];
       const double dy = x[2] - gt_target.position[1];
+      const double dz = x[4] - gt_target.position[2];
+      const double dvz = x[5] - gt_vel[2];
       pos_err_sq_sum += dx * dx + dy * dy;
+      z_diff_sum += dz;
+      z_diff_sq_sum += dz * dz;
+      vz_err_sq_sum += dvz * dvz;
 
       const Eigen::Vector2d est_vel(x[1], x[3]);
       const Eigen::Vector2d cur_gt_vel(gt_vel[0], gt_vel[1]);
@@ -1405,12 +1451,23 @@ int main(int argc, char ** argv)
             << " tracker_reset_count=" << tracker_reset_count
             << " gt_sync_mismatches=" << gt_sync_mismatches
             << std::endl;
+  const double z_demean_rmse_mm =
+    (vel_eval_count > 0)
+      ? std::sqrt(std::max(
+          0.0, (z_diff_sq_sum / vel_eval_count) -
+                 std::pow(z_diff_sum / vel_eval_count, 2))) *
+          1e3
+      : 0.0;
+  const double vz_rmse_mps =
+    (vel_eval_count > 0) ? std::sqrt(vz_err_sq_sum / vel_eval_count) : 0.0;
   std::cout << "pnp_mean_radius_diff_mm="
             << (pnp_samples > 0 ? (pnp_err_sum_m / pnp_samples) * 1e3 : 0.0)
             << " center_pos_rmse_mm="
             << (vel_eval_count > 0 ? std::sqrt(pos_err_sq_sum / vel_eval_count) * 1e3 : 0.0)
             << " vel_rmse_mps="
             << (vel_eval_count > 0 ? std::sqrt(vel_err_sq_sum / vel_eval_count) : 0.0)
+            << " z_rmse_mm=" << z_demean_rmse_mm
+            << " vz_rmse_mps=" << vz_rmse_mps
             << std::endl;
   std::cout << "physics_eval_shots=" << eval_launch
             << " physics_eval_hits=" << eval_accurate
@@ -1456,6 +1513,20 @@ int main(int argc, char ** argv)
             << "%, yaw_acc_over50=" << cmd_yaw_acc_over50_count
             << ", sign_flip_hz=" << (static_cast<double>(cmd_sign_flip_count) / eval_dur_actual)
             << ", max_off_gt_deg=" << max_off_gt_aim_deg << std::endl;
+  {
+    const double denom = std::max(1, eval_control);
+    std::cout << "fire_gate_breakdown: "
+              << "snap=" << (100.0 * gate_fail_count[0] / denom) << "%(" << gate_only_fail_count[0] << ") "
+              << "angle=" << (100.0 * gate_fail_count[1] / denom) << "%(" << gate_only_fail_count[1] << ") "
+              << "brake=" << (100.0 * gate_fail_count[2] / denom) << "%(" << gate_only_fail_count[2] << ") "
+              << "occl=" << (100.0 * gate_fail_count[3] / denom) << "%(" << gate_only_fail_count[3] << ") "
+              << "track=" << (100.0 * gate_fail_count[4] / denom) << "%(" << gate_only_fail_count[4] << ") "
+              << "armor_hit=" << (100.0 * gate_fail_count[5] / denom) << "%(" << gate_only_fail_count[5] << ") "
+              << "gimbal=" << (100.0 * gate_fail_count[6] / denom) << "%(" << gate_only_fail_count[6] << ") "
+              << "mean_hit_prob=" << (eval_hit_prob_sum / denom)
+              << " mean_center_blend=" << (eval_center_blend_sum / denom)
+              << std::endl;
+  }
 
   GimbalCmd stop_cmd{};
   stop_cmd.timestamp_ns = now_unix_ns();

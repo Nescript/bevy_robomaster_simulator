@@ -229,7 +229,10 @@ pub fn gimbal_pid_controls(
         .pitch
         .step_with_dynamics(pitch_error, ff_pitch, &pitch_cfg, max_pitch_acc, dt);
 
-    noise_state.step(dt, &noise_cfg, yaw_rate.hypot(pitch_rate));
+    let self_vyaw = env_f32_opt("DAEDALUS_SELF_VYAW").unwrap_or(0.0);
+    let self_spin_wobble_deg = env_f32_opt("DAEDALUS_SELF_SPIN_WOBBLE_DEG")
+        .unwrap_or(if self_vyaw.abs() > 0.1 { 0.18 } else { 0.0 });
+    noise_state.step(dt, &noise_cfg, yaw_rate.hypot(pitch_rate) + self_vyaw.abs());
 
     gimbal_data.local_yaw += yaw_rate * dt;
     gimbal_data.pitch = (gimbal_data.pitch + pitch_rate * dt).clamp(
@@ -238,8 +241,18 @@ pub fn gimbal_pid_controls(
     );
 
     let (jitter_yaw, jitter_pitch) = noise_state.total_mechanical_offset_rad(&noise_cfg);
-    let phys_yaw = gimbal_data.local_yaw + jitter_yaw;
-    let phys_pitch = (gimbal_data.pitch + jitter_pitch).clamp(
+    let (wobble_yaw, wobble_pitch) = if self_vyaw.abs() > 0.1 && noise_cfg.enabled() {
+        let w_rad = self_spin_wobble_deg.to_radians();
+        let phase = self_vyaw * noise_state.phase_t;
+        (
+            w_rad * (0.70 * phase.sin() + 0.30 * (2.0 * phase + 0.6).sin()),
+            w_rad * 0.80 * (0.65 * (phase + 1.1).sin() + 0.35 * (2.0 * phase + 0.2).sin()),
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    let phys_yaw = gimbal_data.local_yaw + jitter_yaw + wobble_yaw;
+    let phys_pitch = (gimbal_data.pitch + jitter_pitch + wobble_pitch).clamp(
         -config.vehicle.gimbal_pitch_limit,
         config.vehicle.gimbal_pitch_limit,
     );

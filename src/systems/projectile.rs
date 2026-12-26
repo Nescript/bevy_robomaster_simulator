@@ -81,7 +81,12 @@ pub fn projectile_launch(
     let up = right.cross(base_dir).normalize_or(Vec3::Y);
     let direction = (base_dir + right * yaw_spread.tan() + up * pitch_spread.tan())
         .normalize_or_zero();
-    let launch_speed = (config.projectile.speed + speed_delta).max(10.0);
+    let base_speed = std::env::var("DAEDALUS_BULLET_SPEED")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v >= 10.0)
+        .unwrap_or(config.projectile.speed);
+    let launch_speed = (base_speed + speed_delta).max(10.0);
     let vel = infantry.1.0 + direction * launch_speed;
     commands.spawn((
         RigidBody::Dynamic,
