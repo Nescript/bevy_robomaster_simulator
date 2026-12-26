@@ -918,7 +918,7 @@ int main(int argc, char ** argv)
     }();
     static const double infer_delay_ms = []() {
       const char * e = std::getenv("DAEDALUS_INFER_DELAY_MS");
-      return e ? std::clamp(std::atof(e), 0.0, 100.0) : 18.0;
+      return e ? std::clamp(std::atof(e), 0.0, 100.0) : 12.0;
     }();
     static const auto lockstep_t0 = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point frame_stamp;

@@ -55,7 +55,7 @@ fn lockstep_infer_delay_s() -> f64 {
             .and_then(|v| v.parse::<f64>().ok())
             .filter(|v| v.is_finite())
             .map(|ms| ms.clamp(0.0, 100.0) * 1e-3)
-            .unwrap_or(0.018)
+            .unwrap_or(0.012)
     })
 }
 

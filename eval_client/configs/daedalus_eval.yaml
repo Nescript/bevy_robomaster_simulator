@@ -53,8 +53,8 @@ pitch_offset: 0.0
 comming_angle: 60
 leaving_angle: 20
 decision_speed: 8.0
-high_speed_delay_time: 0.010
-low_speed_delay_time: 0.010
+high_speed_delay_time: 0.005
+low_speed_delay_time: 0.005
 resistance_coff: 0.235
 
 #####-----shooter参数-----#####
