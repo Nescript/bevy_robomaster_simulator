@@ -244,9 +244,12 @@ fn process_subscription(
         }
     }
 
+    let step_dt_s = time.delta_secs_f64();
+    let half_dt_s = if step_dt_s > 1e-6 { 0.5 * step_dt_s } else { 0.0 };
+
     let mut latest_due_cmd: Option<GimbalCmd> = None;
     while let Some(&(apply_at, _)) = cmd_queue.0.front() {
-        if apply_at <= now_s {
+        if apply_at <= now_s + half_dt_s {
             latest_due_cmd = cmd_queue.0.pop_front().map(|(_, c)| c);
         } else {
             break;
@@ -281,7 +284,7 @@ fn process_subscription(
 
     let mut fire_due = false;
     while let Some(&fire_at) = fire_queue.0.front() {
-        if fire_at <= now_s {
+        if fire_at <= now_s + half_dt_s {
             fire_queue.0.pop_front();
             fire_due = true;
         } else {
