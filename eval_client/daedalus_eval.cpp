@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -48,6 +49,71 @@ constexpr uint8_t FLAG_NEW = 0x80;
 constexpr uint8_t INDEX_MASK = 0x03;
 constexpr size_t GROUND_TRUTH_MAX_TARGETS = 16;
 constexpr size_t GROUND_TRUTH_MAX_RUNES = 4;
+constexpr uint8_t FIRE_GATE_GIMBAL_BIT = 1u << 6;
+
+// Cross-commit compatibility helpers (allows compiling daedalus_eval against historical sp_vision_25 commits)
+template <typename T, typename = void>
+struct HasHitProb : std::false_type {};
+template <typename T>
+struct HasHitProb<T, std::void_t<decltype(std::declval<const T &>().hit_prob)>> : std::true_type {};
+
+template <typename T>
+double get_plan_hit_prob(const T & plan)
+{
+  if constexpr (HasHitProb<T>::value) {
+    return static_cast<double>(plan.hit_prob);
+  } else {
+    return 1.0;
+  }
+}
+
+struct GimbalFbInit
+{
+  double yaw;
+  double pitch;
+  template <typename T>
+  operator std::optional<T>() const
+  {
+    return T{yaw, pitch, 0.0, 0.0, false};
+  }
+};
+
+template <typename PlannerT>
+auto call_planner_plan_impl(
+  PlannerT & planner, std::optional<auto_aim::Target> opt_target, double bullet_speed,
+  const Eigen::Vector3d & pos, const Eigen::Vector3d & vel,
+  std::optional<std::chrono::steady_clock::time_point> now_override,
+  double gimbal_yaw, double gimbal_pitch, int)
+  -> decltype(planner.plan(
+    std::move(opt_target), bullet_speed, pos, vel, now_override,
+    GimbalFbInit{gimbal_yaw, gimbal_pitch}))
+{
+  return planner.plan(
+    std::move(opt_target), bullet_speed, pos, vel, now_override,
+    GimbalFbInit{gimbal_yaw, gimbal_pitch});
+}
+
+template <typename PlannerT>
+auto call_planner_plan_impl(
+  PlannerT & planner, std::optional<auto_aim::Target> opt_target, double bullet_speed,
+  const Eigen::Vector3d & pos, const Eigen::Vector3d & vel,
+  std::optional<std::chrono::steady_clock::time_point> now_override,
+  double /*gimbal_yaw*/, double /*gimbal_pitch*/, long)
+  -> decltype(planner.plan(std::move(opt_target), bullet_speed, pos, vel, now_override))
+{
+  return planner.plan(std::move(opt_target), bullet_speed, pos, vel, now_override);
+}
+
+template <typename PlannerT>
+auto call_planner_plan(
+  PlannerT & planner, std::optional<auto_aim::Target> opt_target, double bullet_speed,
+  const Eigen::Vector3d & pos, const Eigen::Vector3d & vel,
+  std::optional<std::chrono::steady_clock::time_point> now_override,
+  double gimbal_yaw, double gimbal_pitch)
+{
+  return call_planner_plan_impl(
+    planner, std::move(opt_target), bullet_speed, pos, vel, now_override, gimbal_yaw, gimbal_pitch, 0);
+}
 
 static_assert(sizeof(std::atomic<uint8_t>) == 1, "atomic<uint8_t> must be 1 byte");
 
@@ -984,16 +1050,14 @@ int main(int argc, char ** argv)
     std::optional<auto_aim::Target> opt_target =
       targets.empty() ? std::nullopt : std::optional<auto_aim::Target>(targets.front());
     const Eigen::Vector3d gimbal_ypr = tools::eulers(R_g2w, 2, 1, 0);
-    const auto_aim::GimbalFeedback gimbal_fb{gimbal_ypr[0], gimbal_ypr[1], 0.0, 0.0, false};
-    const auto plan = lockstep
-                        ? planner.plan(
-                            opt_target, bullet_speed, t_muzzle2world, Eigen::Vector3d::Zero(),
-                            frame_stamp + std::chrono::microseconds(
-                                            static_cast<int64_t>(std::llround(infer_delay_ms * 1e3))),
-                            gimbal_fb)
-                        : planner.plan(
-                            opt_target, bullet_speed, t_muzzle2world, Eigen::Vector3d::Zero(),
-                            std::nullopt, gimbal_fb);
+    const std::optional<std::chrono::steady_clock::time_point> now_override =
+      lockstep ? std::optional<std::chrono::steady_clock::time_point>(
+                   frame_stamp + std::chrono::microseconds(
+                                   static_cast<int64_t>(std::llround(infer_delay_ms * 1e3))))
+               : std::nullopt;
+    const auto plan = call_planner_plan(
+      planner, opt_target, bullet_speed, t_muzzle2world, Eigen::Vector3d::Zero(), now_override,
+      gimbal_ypr[0], gimbal_ypr[1]);
 
     const bool in_warmup = (sim_t < warmup_sec);
     if (!in_warmup && !draining && sim_t >= warmup_sec + duration_sec) {
@@ -1067,7 +1131,7 @@ int main(int argc, char ** argv)
             "[SHOT %02d] t=%.2f gt_z=%.3f est_z=%.3f gt_vz=%.2f est_vz=%.2f cmd_p=%.2f fb_p=%.2f gt_p=%.2f hp=%.2f\n",
             dbg_n++, sim_t, gt_target.position[2], x[4], gt_vel[2], x[5],
             cmd.pitch_deg, gimbal_ypr[1] * 57.29578, gt_p_deg,
-            static_cast<double>(plan.hit_prob));
+            get_plan_hit_prob(plan));
         }
       }
       cmd._pad[0] = 0x01;
@@ -1113,7 +1177,7 @@ int main(int argc, char ** argv)
     if (!targets.empty()) eval_tracked++;
     if (plan.control) {
       eval_control++;
-      eval_hit_prob_sum += static_cast<double>(plan.hit_prob);
+      eval_hit_prob_sum += get_plan_hit_prob(plan);
       eval_center_blend_sum += static_cast<double>(plan.center_blend);
       const uint8_t m = plan.fire_gate_mask;
       for (int b = 0; b < 7; ++b) {
@@ -1129,7 +1193,7 @@ int main(int argc, char ** argv)
     if (plan.fire) eval_fire_cmd++;
     if (
       plan.control && ((plan.fire_gate_mask & 0x3Fu) == 0x3Fu) &&
-      ((plan.fire_gate_mask & auto_aim::FIRE_GATE_GIMBAL) == 0u)) {
+      ((plan.fire_gate_mask & FIRE_GATE_GIMBAL_BIT) == 0u)) {
       eval_gimbal_blocked++;
     }
 
