@@ -202,6 +202,13 @@ cd /home/nesc/track_ws/daedalus_sim
 | `M4` | `variable_spin` | `1.55 m` 超近距贴脸 + 己方底盘 `10 rad/s` 高速自旋及耦合抖动 |
 | `M5` | `csv_traj` | 小陀螺平移中的瞬时碰撞速度反向与角速度骤降（`match26_m5_collision_impulse.csv`） |
 | `M6` | `variable_spin` | `10.5 m` 远距长焦（`25° FOV`）+ 气动阻力 + `0.75 m/s` 弹速扰动 |
+| `D1` | `csv_traj` | 静止打 3.0 m 直线滑轨往复 + 6.4 rad/s 小陀螺（`dynamics_d1_rail_spin.csv`） |
+| `D2` | `csv_traj` | 静止打 3.05 m/s 冲坡抛物线飞跃（`dynamics_d2_ramp_jump.csv`，`TRAJ_USE_Z=1`） |
+| `D3` | `csv_traj` | 己方 7.85 rad/s 小陀螺打斜向滑轨 + 敌方 6.4 rad/s 小陀螺（`dynamics_d3_self_spin_rail.csv`） |
+| `D4` | `csv_traj` | 己方轮腿 9.4 rad/s + 敌方 4.5 rad/s 近距双小陀螺对射（`dynamics_d4_dual_spin.csv`） |
+| `D5` | `csv_traj` | 静止打轮腿高频横摆（±0.5 m）+ 垂向腿长起伏（0–0.22 m，`dynamics_d5_wheel_leg_jump.csv`，`TRAJ_USE_Z=1`） |
+
+> 轨迹文件详细参数、来源视频与生成脚本见 [real2sim_trajs/README.md](../real2sim_trajs/README.md)。
 
 ---
 

@@ -203,6 +203,31 @@ for c in ${CASES}; do
         DAEDALUS_SPIN_MOD_OMEGA=2.2 DAEDALUS_SPIN_MOVE_AMP=1.2 DAEDALUS_SPIN_MOVE_OMEGA=1.2 \
         DAEDALUS_SPIN_MOVE_ANGLE_DEG=8.0
       ;;
+    # 5-Case Dynamics Suite (BV1J3bi6kE3S) D1-D5
+    D1)
+      run_case "D1_rail_spin" csv_traj \
+        DAEDALUS_TRAJ_CSV="${SIM_DIR}/real2sim_trajs/dynamics_d1_rail_spin.csv"
+      ;;
+    D2)
+      run_case "D2_ramp_jump" csv_traj \
+        DAEDALUS_TRAJ_CSV="${SIM_DIR}/real2sim_trajs/dynamics_d2_ramp_jump.csv" \
+        DAEDALUS_TRAJ_USE_Z=1
+      ;;
+    D3)
+      run_case "D3_self_spin_rail" csv_traj \
+        DAEDALUS_TRAJ_CSV="${SIM_DIR}/real2sim_trajs/dynamics_d3_self_spin_rail.csv" \
+        DAEDALUS_SELF_VYAW=7.85
+      ;;
+    D4)
+      run_case "D4_dual_spin" csv_traj \
+        DAEDALUS_TRAJ_CSV="${SIM_DIR}/real2sim_trajs/dynamics_d4_dual_spin.csv" \
+        DAEDALUS_SELF_VYAW=9.4
+      ;;
+    D5)
+      run_case "D5_wheel_leg_jump" csv_traj \
+        DAEDALUS_TRAJ_CSV="${SIM_DIR}/real2sim_trajs/dynamics_d5_wheel_leg_jump.csv" \
+        DAEDALUS_TRAJ_USE_Z=1
+      ;;
     *)
       echo "Unknown case: ${c}" >&2
       exit 1

@@ -39,8 +39,22 @@ Always keep anti-cheat flags enabled (`DAEDALUS_STRICT_ARMOR_HIT=1`, `DAEDALUS_A
   - `M4`: `1.55 m` close-range + self-chassis spin (`DAEDALUS_SELF_VYAW=10.0`)
   - `M5`: Spin + sudden collision impulse (`real2sim_trajs/match26_m5_collision_impulse.csv`)
   - `M6`: `10.5 m` telephoto (`25° FOV`) + `0.75 m/s` bullet speed std
-- **From `dx_track`**: prefer `./scripts/test_daedalus_hit_rate.sh --suite core|fleet|match` (or `--cases "M1 M2"`).
+- **5-Case Dynamics suite (`D1–D5`, sourced from `BV1J3bi6kE3S`)**:
+  ```bash
+  DAEDALUS_JOBS=2 DAEDALUS_LOCKSTEP=1 DAEDALUS_FIXED_DT_MS=16.667 DAEDALUS_INFER_DELAY_MS=12.0 \
+    ./run_suite.sh ./eval_client/build/daedalus_eval realistic 42 15 2 "D1 D2 D3 D4 D5"
+  ```
+  - `D1` (`dynamics_d1_rail_spin.csv`): linear rail + `6.4 rad/s` spin
+  - `D2` (`dynamics_d2_ramp_jump.csv`, `TRAJ_USE_Z=1`): high-speed ramp jump (`0.48 m` apex)
+  - `D3` (`dynamics_d3_self_spin_rail.csv`, `SELF_VYAW=7.85`): self-spin vs oblique rail + spin
+  - `D4` (`dynamics_d4_dual_spin.csv`, `SELF_VYAW=9.4`): wheel-leg dual-spin duel
+  - `D5` (`dynamics_d5_wheel_leg_jump.csv`, `TRAJ_USE_Z=1`): lateral weave + vertical leg bounce
+- **From `dx_track`**: prefer `./scripts/test_daedalus_hit_rate.sh --suite core|fleet|match|dynamics` (or `--cases "M1 M2"`).
 - **Single custom scenario**: `./run_eval.sh <baseline_static|sudden_stop|variable_spin|csv_traj> <duration_s> <warmup_s> [extra_eval_args]`
+
+## Trajectory Persistence Rule
+
+- Any benchmark CSV extracted from videos or real-car bags must be persisted in `real2sim_trajs/`, whitelisted in `.gitignore`, documented in [real2sim_trajs/README.md](real2sim_trajs/README.md) (source, motion specs, required env vars), and wired into `run_suite.sh` — never leave benchmark trajectories only in session `scratch/` directories.
 
 ## Key Environment Variables & Telemetry
 
