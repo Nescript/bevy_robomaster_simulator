@@ -32,3 +32,9 @@ real2sim/traces/
 eval_client/build/
 eval_client/logs/
 eval_client/diag_frame.png
+
+!real2sim_trajs/adv_spin_*.csv
+!real2sim_trajs/gen_adversarial_spin_trajs.py
+
+!real2sim_trajs/chaos_*.csv
+!real2sim_trajs/gen_chaos_combat_trajs.py

@@ -38,7 +38,39 @@
 
 ---
 
-## 3. 新增持久化轨迹规范
+## 3. 猎奇/非曲线变速旋转鲁棒性套件（`ADV1–ADV6`）
+
+- **生成脚本**：`python3 real2sim_trajs/gen_adversarial_spin_trajs.py`（100 Hz，16 s，3.5 m）
+
+| Case | 文件名 | 波形特征 | 考核重点 |
+|---|---|---|---|
+| `ADV1` | `adv_spin_1_chirp.csv` | 线性变频正弦（`0.35 → 1.45 Hz`，`8.5 ± 4.0 rad/s`） | 持续频漂下的在线自适应与防失锁 |
+| `ADV2` | `adv_spin_2_step.csv` | 阶跃方波（`4.5 ↔ 13.5 rad/s`，每 1.4 s 突变） | 纯非曲线阶跃加速/制动响应 |
+| `ADV3` | `adv_spin_3_sawtooth.csv` | 锯齿波（1.8 s 缓升 `4→14`，0.15 s 急刹） | 强非对称波形与瞬态急刹防过冲 |
+| `ADV4` | `adv_spin_4_trapezoid.csv` | 梯形平台波（`12.5 / 4.5 rad/s` 各 0.9 s 平台） | 平台期防谐波过冲振铃 |
+| `ADV5` | `adv_spin_5_random_walk.csv` | 完全非周期手搓随机步阶（`3–14.5 rad/s`） | 无周期规律时的真实抗过拟合鲁棒性 |
+| `ADV6` | `adv_spin_6_reverse.csv` | 过零正反转小陀螺（`+10.5 ↔ -10.5 rad/s`） | 过零反号切换与角速度符号恢复 |
+
+---
+
+## 4. 极端赛场混沌运动+变速对抗套件（`CHAOS1–CHAOS8`）
+
+- **生成脚本**：`python3 real2sim_trajs/gen_chaos_combat_trajs.py`（100 Hz，16 s）
+
+| Case | 文件名 | 赛场工况特征 | 配套环境变量 |
+|---|---|---|---|
+| `CHAOS1` | `chaos_1_drunk_dodge_varspin.csv` | X/Y 双轴蛇皮乱扭+随机急停（`1.4–3.2 m/s`，`2.0–5.4 m`）+ 手搓随机变速（`3–14.5 rad/s`） | 无 |
+| `CHAOS2` | `chaos_2_figure8_chirp.csv` | 高速 8 字曲线绕行 + 持续线性变频小陀螺（`0.35→1.45 Hz`） | 无 |
+| `CHAOS3` | `chaos_3_peek_burst_step.csv` | 假动作急停探头疾退（`2.2–3.5 m/s`）+ 阶跃方波变速（`4.5↔14.0 rad/s`） | 无 |
+| `CHAOS4` | `chaos_4_spiral_sawtooth.csv` | `5.8 m → 1.8 m` 螺旋贴脸逼近再拉远 + 不对称锯齿急刹变速 | 无 |
+| `CHAOS5` | `chaos_5_collision_reverse.csv` | 碰撞弹开瞬间反向 + 过零正反转小陀螺（`+11 ↔ -11 rad/s`） | 无 |
+| `CHAOS6` | `chaos_6_wheelleg_3d_chaos.csv` | 轮腿 3D 不规则跳跃起伏（`0–0.38 m`）+ 蛇皮乱扭 + 随机变速 | `DAEDALUS_TRAJ_USE_Z=1` |
+| `CHAOS7` | `chaos_1_drunk_dodge_varspin.csv` | 双车混沌对射（己方 90 RPM 小陀螺 + 敌方蛇皮随机变速） | `DAEDALUS_SELF_VYAW=9.4` |
+| `CHAOS8` | `chaos_1_drunk_dodge_varspin.csv` | 终极 2Real 炼狱（敌方蛇皮随机变速 + `+15±12ms` 发弹延迟 + `0.8 m/s` 弹速波动 + `0.2°` 云台抖动） | 实车噪声环境变量 |
+
+---
+
+## 5. 新增持久化轨迹规范
 
 1. 从视频或实车录包提取的基准 CSV **不得只保存在会话 `scratch/` 目录**，必须放入本目录并以套件前缀命名（如 `dynamics_d*.csv`、`match26_*.csv`）。
 2. 在仓库根目录 `.gitignore` 中加入对应白名单规则，并在本 `README.md` 登记来源、物理参数与必填环境变量。
